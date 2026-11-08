@@ -60,13 +60,31 @@ cp -r "$MODSRC/www/." "$STAGE/assets/www/"
 # 清单维护原则（先断引用后删树、grep 零引用复查）见 patches/strip-sdk.txt 头注释与 patches/README.md。
 if [ -f "$PATCHES/strip-sdk.txt" ]; then
     echo "[3.5/7] 剥离外围 SDK（strip-sdk.txt）..."
+    STRIPPED=0
     while IFS= read -r line; do
+        line="${line%$'\r'}"   # 防 CRLF 签出：行尾 \r 会让路径匹配全部落空
         case "$line" in ''|\#*) continue;; esac
-        for p in $STAGE/$line; do
+        for p in "$STAGE"/$line; do
             [ -e "$p" ] || continue
             rm -rf "$p"
+            STRIPPED=$((STRIPPED+1))
         done
     done < "$PATCHES/strip-sdk.txt"
+    echo "      已删除 $STRIPPED 项"
+    # 一项都没命中 = 清单与产物不匹配（换行/路径/版本漂移），此时静默跳过会让全套外围 SDK 留在包里
+    [ "$STRIPPED" -gt 0 ] || { echo "错误: strip-sdk.txt 未命中任何路径，外围 SDK 没有剥离"; exit 1; }
+fi
+
+# [3.6/7] 游戏脚本补丁：RecipeCrafting(hc.js) 的配方表改读明文 data/Recipes.txt。
+# 原版由壳注入 wasm 胶水（window.decryptGameData）解密 qingyi/<sha256>；明文布局下两者都不存在，
+# 且 onload 是 async 函数、失败被静默吞掉 → $gameRecipes 恒为 null → 玩家点菜单「制作」即崩。
+# 补丁脚本内置锚点硬校验，命不中直接失败（不静默跳过）。
+HCJS="$STAGE/assets/www/js/plugins/hc.js"
+if [ -f "$HCJS" ]; then
+    echo "[3.6/7] 修补游戏脚本 hc.js（配方表改读明文）..."
+    node "$GAME_DIR/tools/patch/recipes.js" "$(w "$HCJS")" || { echo "错误: 配方补丁失败"; exit 1; }
+else
+    echo "[3.6/7] 未找到 js/plugins/hc.js，跳过配方补丁（该版本无配方插件）"
 fi
 
 echo "[4/7] 编译 mod Java -> dex ..."
@@ -75,7 +93,12 @@ rm -rf "$CLASSES" "$DEX"; mkdir -p "$CLASSES" "$DEX"
 SOURCES=()
 while IFS= read -r -d '' f; do SOURCES+=("$(w "$f")"); done < <(find "$MODSRC/java" -name "*.java" -print0)
 [ ${#SOURCES[@]} -gt 0 ] || { echo "错误: 未找到 Java 源码"; exit 1; }
-javac -source 8 -target 8 -bootclasspath "$(w "$SDK")" -d "$(w "$CLASSES")" "${SOURCES[@]}" 2>&1 | grep -vE "警告|warning|已过时|注：" || true
+# 只过滤 javac 的告警噪音；编译失败必须中止（不可用 `|| true` 吞掉，否则成包缺类只在运行期暴露）
+if ! JAVAC_LOG="$(javac -source 8 -target 8 -bootclasspath "$(w "$SDK")" -d "$(w "$CLASSES")" "${SOURCES[@]}" 2>&1)"; then
+    printf '%s\n' "$JAVAC_LOG" | grep -vE "警告|warning|已过时|注：" || true
+    echo "错误: javac 编译失败"; exit 1
+fi
+printf '%s\n' "$JAVAC_LOG" | grep -vE "警告|warning|已过时|注：" || true
 CLASSFILES=()
 while IFS= read -r -d '' f; do CLASSFILES+=("$(w "$f")"); done < <(find "$CLASSES" -name "*.class" -print0)
 [ ${#CLASSFILES[@]} -gt 0 ] || { echo "错误: 未编译出 class"; exit 1; }

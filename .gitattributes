@@ -1,0 +1,14 @@
+# 仓库文本一律 LF 签出/提交。
+# 原因：build.sh 逐行读取 patches/strip-sdk.txt 后直接拼路径判断存在性，
+# 若签出成 CRLF，每行末尾会带 \r，路径全部匹配失败 —— 外围 SDK 剥离会静默失效
+# （不报错，但产物里 TapTap/穿山甲/GDT 的 smali、so、assets 全都还在）。
+* text=auto eol=lf
+
+# 二进制产物不做换行转换
+*.jar   binary
+*.apk   binary
+*.idsig binary
+*.so    binary
+*.png   binary
+*.jpg   binary
+*.webp  binary

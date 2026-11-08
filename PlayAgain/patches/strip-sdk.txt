@@ -45,6 +45,9 @@ smali/com/qihoo/privacy
 smali_classes2/com/qihoo/rpgplugin/MainActivity$1.smali
 smali_classes2/com/qihoo/rpgplugin/MainActivity$3.smali
 smali_classes2/com/qihoo/rpgplugin/MainActivity$4.smali
+# $4 的合成 lambda 会自带字段 f$0:MainActivity$4，父类一删就成了悬空类型（加载即 NoClassDefFoundError）。
+# 当前无任何类 new 它（静态不可达），但留着是隐患，随 $4 一并清掉。
+smali_classes2/com/qihoo/rpgplugin/MainActivity$4$$ExternalSyntheticLambda0.smali
 smali_classes2/com/qihoo/rpgplugin/plugin/torch
 smali_classes2/com/qihoo/rpgplugin/plugin/alert/JsAlertHelperImpl$$ExternalSyntheticLambda0.smali
 

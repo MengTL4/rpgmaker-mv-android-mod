@@ -21,6 +21,11 @@
 <script src="js/rpg_scenes.js"></script>
 <script src="js/rpg_sprites.js"></script>
 <script src="js/rpg_windows.js"></script>
+<!-- HWGOE 垫片：云存档/同屏/服务器时间宿主对象随外围 SDK 剥离，游戏本体仍有 4 处无守卫引用
+     （滑稽树条件式、公共事件 249/430、Star_Warehouse/Star_PetSynthesis），缺失时被 Yanfly 的
+     try/catch 静默吞掉 → 功能失效。必须在 js/plugins.js 之前：Star_Designation 用 !window.HWGOE
+     判断前置插件缺失并安装固定的同屏回退逻辑。 -->
+<script src="mod/hwgoe-shim.js"></script>
 <script src="js/plugins.js"></script>
 <script src="js/main.js"></script>
 </body></html>

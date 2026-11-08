@@ -34,7 +34,12 @@ rm -rf "$CLASSES" "$DEX"; mkdir -p "$CLASSES" "$DEX"
 SOURCES=()
 while IFS= read -r -d '' f; do SOURCES+=("$(w "$f")"); done < <(find "$MODSRC/java" -name "*.java" -print0)
 [ ${#SOURCES[@]} -gt 0 ] || { echo "错误: 未找到 Java 源码"; exit 1; }
-javac -source 8 -target 8 -bootclasspath "$(w "$SDK")" -d "$(w "$CLASSES")" "${SOURCES[@]}" 2>&1 | grep -vE "警告|warning|已过时|注：" || true
+# 只过滤 javac 的告警噪音；编译失败必须中止（`| grep ... || true` 会吞掉失败，成包缺类只在运行期暴露）
+if ! JAVAC_LOG="$(javac -source 8 -target 8 -bootclasspath "$(w "$SDK")" -d "$(w "$CLASSES")" "${SOURCES[@]}" 2>&1)"; then
+    printf '%s\n' "$JAVAC_LOG" | grep -vE "警告|warning|已过时|注：" || true
+    echo "错误: javac 编译失败"; exit 1
+fi
+printf '%s\n' "$JAVAC_LOG" | grep -vE "警告|warning|已过时|注：" || true
 CLASSFILES=()
 while IFS= read -r -d '' f; do CLASSFILES+=("$(w "$f")"); done < <(find "$CLASSES" -name "*.class" -print0)
 [ ${#CLASSFILES[@]} -gt 0 ] || { echo "错误: 未编译出 class"; exit 1; }

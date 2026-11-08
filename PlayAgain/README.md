@@ -70,6 +70,29 @@
 - **性能**：作弊钩子读原始配置对象（不走 Vue 响应式 Proxy）、直接生成包装函数透传 `arguments`（不再每次调用分配 arguments 对象），每帧对所有角色调用的移动/通行钩子开销降到约 1/60；触摸补丁只跟踪 MOD UI 上的按下，游戏画布上的拖动不再逐事件做 DOM 查询；状态栏无变化不触发整面板重渲染；图标裁剪复用同一画布
 - 页面重载时若面板开着，原生球会永久隐藏 → 启动即恢复球显示；`ModBridge` 日志队列无上限增长 → 限 200 条
 
+## v10 修复（2026-11-08，重打包后游戏功能失效两类）
+
+两个 bug 都是「原版靠壳/服务器提供的东西，重打包后不存在，而游戏代码没有守卫」——症状分别是**必崩**和**静默失效**。
+
+### 1) 点菜单「制作」必崩（RecipeCrafting / `js/plugins/hc.js`）
+
+- **根因**：配方表加密放在 `www/qingyi/<sha256(路径)>`，由壳内 `X5WebView$1` 拦截请求后注入 wasm 胶水（`window.digest_path`/`decrypt_ciphertext`），插件再调**壳侧宿主函数** `decryptGameData()` 解密。重打包走明文布局后：`qingyi/` 已被 `tools/decrypt/decrypt.js` 解到 `data/Recipes.txt` 并删除（原路径 404），`decryptGameData` 也只在壳的 `shouldInterceptRequest` 特判里存在。
+- **为什么没被发现**：`loadRecipeFile()` 的 `onload` 是 `async function` 且**没有 `onerror`**，两处失败都被静默吞掉 → `$gameRecipes` 恒为 `null` → 玩家点菜单「制作」时 `Window_RecipeList.resetRecipes()` 里 `$gameRecipes.length` 抛 `TypeError` → `SceneManager` 停摆进 "Game has encountered a bug" 全屏错误（`_stopped=true`，除重启无解）。
+- **修复**：构建期补丁 `tools/patch/recipes.js`（build.sh `[3.6/7]` 阶段，锚点硬校验、命不中即中止构建）把加载改成读明文 `data/Recipes.txt`，删掉 `decryptGameData` 调用，并补 HTTP 异常/网络错误两条兜底（`$gameRecipes` 退化为 `[0]`，窗口不再崩）。
+- **实测**：修复前进制作场景 → `TypeError: Cannot read properties of null (reading 'length') at Window_RecipeList.resetRecipes (hc.js:490)`；修复后 `Scene_Crafting` 正常打开，学会配方后列表列出 太阳药水/雄狮合剂/… 共 9 条（炼金术页）。
+
+### 2) `HWGOE` 缺失导致联网功能静默失效
+
+- **根因**：`HWGOE`（云存档/同屏玩家/服务器时间的宿主对象）随外围 SDK 剥离后不存在，但游戏本体仍有 4 处**无守卫**引用：`Map069` 事件 51（天之上·滑稽树）条件式 `HWGOE.server.timestamp() - V[166] >= 21600000`、公共事件 249「存档不提示」（`Map072` 武器店购物后调用）`HWGOE.save.cloudSaveGame(...)`、公共事件 430「存档是否成功」`HWGOE.save.saveStatus()`、插件 `Star_Warehouse`/`Star_PetSynthesis` 的云存档调用。
+- **为什么没报错**：Yanfly 的 `command355`/`command111` 把脚本异常 `try/catch` 掉。症状是滑稽树永远显示「光辉暗淡了些」、云存档调用无效。
+- **修复**：`mod/www/mod/hwgoe-shim.js`（由 `index.html` 在 `js/plugins.js` **之前**引入）：`server.timestamp()` → 本地时间（滑稽树 6h 冷却按设备时钟走），`save.cloudSaveGame()` → no-op（本地存档仍由游戏自身负责），`save.saveStatus()` → `-1`（公共事件 430 的 `-1` 分支为空，不弹「云存档失败」）。顺带让 `Star_Designation` 的 `!window.HWGOE` 判定为假，跳过那 245 行没有服务器数据可用的同屏回退逻辑，游戏走原版 `Scene_Map`。
+
+### 3) 构建脚本加硬（同批）
+
+- `javac` 失败不再被 `| grep ... || true` 吞掉（两个游戏 + `tools/build.sh`），编译失败直接中止
+- `strip-sdk.txt` 逐行去 `\r` 防 CRLF 签出；并且**一项都没命中就中止构建**（换行/路径/版本漂移会让外围 SDK 原封不动留在包里，此前是静默跳过）
+- gen1 剥离清单补 `MainActivity$4$$ExternalSyntheticLambda0.smali`（其字段类型是被删的 `MainActivity$4`，当前静态不可达但属隐患）
+
 ## 性能（实测，作为"不换原生控件框架"的依据）
 
 - 面板打开 17ms；首渲染仅一次 140ms 长任务；列表滚动 57FPS、零长任务；内存 117MB
@@ -110,3 +133,13 @@ python ../tools/debug/cdp_eval.py "任意 JS 表达式"
 - **奖励直发**：`window.showRewardAd` 运行时为**直发补丁**（`TorchMapMapper.put` + `setTimeout` 直接触发回调）——"看广告换奖励"点了即发
 - **logcat**：无 `NoClassDefFoundError`/`VerifyError`/SDK 报错；进程存活
 - **已知限制**：游戏模式拦截 adb 触摸注入，"看广告换奖励 / 悬浮球+面板"的字面点击需真实手指（自动化到运行时链路为止）
+
+## 验收记录（2026-11-08，v10 配方表 / HWGOE 修复）
+
+平板 OPD2403（Android 16）安装 `build/PlayAgain-mod.apk`（md5 `12c73af4...`）：
+
+- **冷启动**：直达标题画面，`RMMOD mod v9 ready` + `cheat hooks installed (x16)`，logcat 无缺类/未捕获异常
+- **MOD 面板**：原生悬浮球点开 → 修改器页正常（持久化状态恢复 2 项生效）
+- **制作**：CDP 走玩家路径（`Scene_Menu` → `commandWindow.callHandler('crafting')`）→ `Scene_Crafting` 打开、`listWindow` 建成、`ErrorPrinter` 为空、`SceneManager._stopped=false`；学会配方后列表 9 条正常渲染 —— **修复前必现 TypeError 错误画面**
+- **HWGOE**：`typeof HWGOE === 'object'`、`save.saveStatus() === -1`、滑稽树条件式由 `ReferenceError` 变为可求值（`true`）
+- **gen2（再刷一把2）**：未受影响（无 `hc.js`、无 `HWGOE` 引用），复测冷启动直达标题 + 面板可用
