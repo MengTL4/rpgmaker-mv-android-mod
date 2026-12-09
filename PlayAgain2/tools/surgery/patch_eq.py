@@ -7,12 +7,26 @@
   * com/tencent/smtt/sdk/SystemWebViewClient$2.smali : tapsdk/anythink 的 o->o(...)
         --> android.webkit.WebResourceError 平台方法（getDescription/getErrorCode，API23+）
   * j0/c.smali : anythink odopt 的 o(ContentProviderClient) 关流 --> ContentProviderClient.release()
+
+用法: python patch_eq.py [--decode DIR] [--patches DIR]
+  默认 --decode = PlayAgain2/decode，--patches = PlayAgain2/patches（均按脚本位置推导）。
+  只读 decode 里的原版文件，不涉及 MOD 注入，在纯原版 apktool d 产物上跑即可。
 """
+import argparse
 import re
 import os
+import sys
+from pathlib import Path
 
-DEC = "E:/project/RMToolboxM/PlayAgain2/decode"
-PATCH = "E:/project/RMToolboxM/PlayAgain2/patches"
+GAME = Path(__file__).resolve().parents[2]  # PlayAgain2/
+_ap = argparse.ArgumentParser(description="PlayAgain2 等价实现补丁（读 decode 写 patches）")
+_ap.add_argument("--decode", default=str(GAME / "decode"), help="apktool 解码目录")
+_ap.add_argument("--patches", default=str(GAME / "patches"), help="输出的补丁目录")
+_args = _ap.parse_args()
+DEC = Path(_args.decode).resolve().as_posix()
+PATCH = Path(_args.patches).resolve().as_posix()
+if not os.path.isdir(DEC + "/smali_classes3"):
+    sys.exit("找不到 %s/smali_classes3：--decode 需指向 apktool 解码目录" % DEC)
 
 
 def rd(p):

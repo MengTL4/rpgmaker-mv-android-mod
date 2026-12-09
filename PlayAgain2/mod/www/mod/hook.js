@@ -86,15 +86,30 @@
         };
     } catch (e) { log('timer hook fail ' + e); }
 
-    /* 周期清扫：eval 放行后泄漏的反篡改函数（定义与调用间有窗口期，赶在触发前置空） */
+    /* 周期清扫：eval 放行后泄漏的反篡改函数（定义与调用间有窗口期，赶在触发前置空）
+       置空值用同一个哨兵 NOOP：空函数的 typeof 也是 'function'，若每次新建空函数，
+       命中一次后每 150ms 都会再“命中”、再走一遍 MOD.log 桥，logcat 被永久刷屏。
+       对方重新放回新函数时引用不再是 NOOP，仍会被再次清扫；日志每个名字只打一次。
+       注意：这几个名字只能出现在回调外层——回调源码若含特征串，会被上面的定时器拦截吞掉。 */
     (function sweep() {
         var names = ['killPage', 'checkCssssssss', 'protectWindowWithFakeTail'];
+        var NOOP = function () { };
+        var sweptLogged = {};
+        var remirrors = 0;
         setInterval(function () {
             for (var i = 0; i < names.length; i++) {
                 try {
-                    if (typeof window[names[i]] === 'function') {
-                        window[names[i]] = function () { };
-                        log('swept anti-tamper fn: ' + names[i]);
+                    var cur = window[names[i]];
+                    if (typeof cur === 'function' && cur !== NOOP) {
+                        try { window[names[i]] = NOOP; } catch (e1) { }
+                        /* 对方若用 defineProperty 设成不可写，非严格模式赋值会静默失败，再试一次重定义 */
+                        if (window[names[i]] !== NOOP) {
+                            try { Object.defineProperty(window, names[i], { value: NOOP, writable: true, configurable: true }); } catch (e2) { }
+                        }
+                        if (!sweptLogged[names[i]]) {
+                            sweptLogged[names[i]] = true;
+                            log('swept anti-tamper fn: ' + names[i] + (window[names[i]] === NOOP ? '' : ' (FAILED, non-writable)'));
+                        }
                     }
                 } catch (e) { }
             }
@@ -112,7 +127,11 @@
                     for (var pi = 0; pi < probe.length; pi++) {
                         if (typeof probe[pi] === 'function' && !probe[pi].prototype) {
                             window.__mvMirrored = false;
-                            log('re-mirror: mirror slot ' + pi + ' clobbered by arrow fn');
+                            /* 同 #33 的刷屏问题：若对方把槽位设成不可配置，重镜像每次都失败、每 150ms
+                               都会走到这里。重镜像照做，日志只留前 10 次和之后每第 100 次 */
+                            remirrors++;
+                            if (remirrors <= 10 || remirrors % 100 === 0)
+                                log('re-mirror #' + remirrors + ': mirror slot ' + pi + ' clobbered by arrow fn');
                             mirrorGlobals();
                             break;
                         }

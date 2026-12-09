@@ -17,13 +17,41 @@ apktool d 后，用脚本在 decode/ 上重跑一遍即可得到相同的 patch 
   * com/tencent/smtt/sdk/SystemWebViewClient$2.smali : tapsdk/anythink 的 o->o(...)
                                —> android.webkit.WebResourceError 平台方法
 只在 j0/c.smali 做一行替换（anythink odopt 关流 -> ContentProviderClient.release）。
-"""
-import re
 
-ROOT = "E:/project/RMToolboxM/PlayAgain2"
-DEC = ROOT + "/decode"
-PATCH = ROOT + "/patches"
+!!! 前置条件（必读）!!!
+  --decode 必须是「原版 apktool d + 已手工打好 MOD 注入」的 MainActivity，而不是纯原版：
+  本脚本只做 SDK 剥离，**不生成** MOD 注入——ad() 里的 new ModBridge + addJavascriptInterface("MOD")
+  + ModFloatingWindow.show、onResume 里的 resumeTimers 与 __modVShown 守卫、静态字段 __modVShown。
+  在纯原版上跑会得到一个没有悬浮球/面板的 MainActivity 并整文件覆盖 patches/，构建照样成功、
+  装上后 MOD 全部消失且没有任何报错。所以脚本在读入时先检查这些标记，缺失即拒绝写出。
+  换版本的做法：先把旧 patches/ 里 MainActivity 的 MOD 注入段手工移植到新版 decode，再跑本脚本。
+
+用法: python strip_sdk.py [--decode DIR] [--patches DIR]
+  默认 --decode = PlayAgain2/decode，--patches = PlayAgain2/patches（均按脚本位置推导）。
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+GAME = Path(__file__).resolve().parents[2]  # PlayAgain2/
+_ap = argparse.ArgumentParser(description="PlayAgain2 外围 SDK 剥离手术（读 decode 写 patches）")
+_ap.add_argument("--decode", default=str(GAME / "decode"), help="已打 MOD 注入的 apktool 解码目录")
+_ap.add_argument("--patches", default=str(GAME / "patches"), help="输出的补丁目录")
+_args = _ap.parse_args()
+DEC = Path(_args.decode).resolve().as_posix()
+PATCH = Path(_args.patches).resolve().as_posix()
 RPG = "smali_classes2/com/hjgzs/rpgplugin"
+if not Path(DEC, RPG, "MainActivity.smali").is_file():
+    sys.exit("找不到 %s/%s/MainActivity.smali：--decode 需指向 apktool 解码目录" % (DEC, RPG))
+
+# MOD 注入标记：任何一个缺失都说明 --decode 不是“已打 MOD 补丁”的树（见文件头前置条件）
+MOD_MARKERS = (
+    "Lcom/rmmod/ModBridge;",
+    "Lcom/rmmod/ModFloatingWindow;->show(",
+    ".field public static __modVShown:Z",
+    "->resumeTimers()V",
+)
 
 
 def rd(p):
@@ -95,6 +123,11 @@ def drop_line(src, line):
 MP = DEC + "/" + RPG + "/MainActivity.smali"
 OP = PATCH + "/" + RPG + "/MainActivity.smali"
 s = rd(MP)
+_missing = [m for m in MOD_MARKERS if m not in s]
+if _missing:
+    sys.exit("拒绝写出：%s 缺少 MOD 注入 %s。\n"
+             "--decode 必须是已打 MOD 补丁的树（见本文件头“前置条件”），否则会用无 MOD 的\n"
+             "MainActivity 覆盖 patches/，构建成功但悬浮球/面板静默消失。" % (MP, _missing))
 
 # 1. 类头：去两个将被删除的接口
 s = drop_line(s, ".implements Lcom/hjgzs/rpgplugin/ll$c;")
@@ -422,6 +455,9 @@ for path, names in [
     txt = rd(path)
     for n in names:
         assert n not in txt, (path, n)
+# 输出侧再确认一次 MOD 注入没被手术误删（onDestroy 是整段重写的，hide 由 od_body 自带）
+_out = rd(OP)
+assert all(m in _out for m in MOD_MARKERS + ("Lcom/rmmod/ModFloatingWindow;->hide()V",)), "MOD 注入在输出中丢失"
 
 print("MainActivity.smali a2 surgery OK")
 print("MainActivity$o.smali OK")
