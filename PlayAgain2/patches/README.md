@@ -11,9 +11,9 @@
 
 | 文件 | 改动 |
 |---|---|
-| `assets/www/index.html` | 在 bundle-loader 前插入 4 个 script：`mod/hook.js`、`mod/vendor/vue.global.prod.js`、`mod/vendor/naive-ui.prod.js`、`mod/rmmod.js` |
+| `assets/www/index.html` | 在 bundle-loader 前插入 2 个 script：`mod/hook.js`、`mod/rmmod.js`（vendor 与面板 rmmod-ui.js/.css 由 rmmod.js 首次开面板时懒加载） |
 
-`mod/www/mod/` 真源在 `build.sh` 复制到 `assets/www/mod/`，不在本目录。
+网页层真源不在本目录：通用部分在仓库根 `shared/mod/www/mod/`，二代独有的 `hook.js` 在 `PlayAgain2/mod/www/mod/`，构建时先后铺到 `assets/www/mod/`。
 
 ## 二、启动链重接（MainActivity，`tools/surgery/strip_sdk.py` 生成）
 
@@ -74,8 +74,17 @@ R8 散射到保留短目录的 SDK UI 类（ba/bb/bd/bf、ce 云存档/广告胶
 ## 换版本须知
 
 这些混淆名（ce/u1、MainActivity、I、a2/ll、SystemWebViewClient$2 等）随版本会变。换版本时：
-1. 重新 `apktool d` 新版 → `python tools/surgery/strip_sdk.py` + `patch_eq.py`（读 `decode/` 写 `patches/`）；
-2. 跑 `tools/surgery/verify_refs.py` 确保 0 悬空；
-3. 更新 `strip-sdk.txt`（核对新增/消失的 SDK 包、`lib/`、assets）；
-4. 重写 `AndroidManifest.xml`（删新版新增的 SDK 组件/权限）；
-5. 全新构建 + 双设备验收（见 ADR 0001 验收节）。
+1. 重新 `apktool d` 新版到 `PlayAgain2/decode/`（或用 `--decode` 指定目录）；
+   **先把旧 `patches/` 里 MainActivity 的 MOD 注入手工移植到新版 decode**（`ad()` 的
+   `new ModBridge` + `addJavascriptInterface("MOD")` + `ModFloatingWindow.show`、`onResume` 的
+   `resumeTimers` 与 `__modVShown` 守卫、静态字段 `__modVShown`）——`strip_sdk.py` 只做剥离、**不生成**
+   MOD 注入，会把读到的 MainActivity 整文件写回 `patches/`。在纯原版上跑时脚本会检查到注入缺失并拒绝写出
+   （旧版不检查：构建照样成功，装上后悬浮球/面板静默消失）；
+2. `python PlayAgain2/tools/surgery/strip_sdk.py` + `patch_eq.py`（默认读 `PlayAgain2/decode/` 写
+   `PlayAgain2/patches/`，均可用 `--decode/--patches` 覆盖；`patch_eq.py` 只读原版文件，无前置条件）；
+3. 跑 `python PlayAgain2/tools/surgery/verify_refs.py --decode <原始解码目录>`（内存里模拟覆盖补丁 + 剥离），
+   或对已剥离的 stage 跑 `--decode <stage> --orig <原始解码目录>`：有 FATAL（可达类引用已删类）时退出码 1，
+   必须处理；“孤儿”（引用已删类但静态不可达）只警告，建议补进 `strip-sdk.txt`；
+4. 更新 `strip-sdk.txt`（核对新增/消失的 SDK 包、`lib/`、assets）；
+5. 重写 `AndroidManifest.xml`（删新版新增的 SDK 组件/权限）；
+6. 全新构建 + 双设备验收（见 ADR 0001 验收节）。

@@ -21,20 +21,18 @@
 |---|---|
 | `game.apk` | 原版包（补丁基线，md5 `4563cf23...`，v5.2.5；不入库） |
 | `build.sh` | 一键构建：原版 APK → 成品，全自动 |
-| `patches/` | 补丁覆盖层（manifest / 入口 smali / index.html），逐项说明见其内 README |
-| `decode/` | apktool 反编译产物（已打补丁 + 解密资源缓存 `assets/www/{js,data}`；一键构建依赖其解密缓存，不入库） |
-| `mod/java/` | 原生 Java：`ModHub`(上下文)、`ModFloatingWindow`(悬浮球)、`ModBridge`(JS 桥) |
-| `mod/www/mod/` | `rmmod.js`（Vue3 + Naive UI 面板）+ `vendor/`（本地 vue/naive-ui，无网络依赖） |
-| `build/` | 产物 `PlayAgain-mod.apk`（不入库） |
+| `patches/` | 补丁覆盖层（manifest / 入口 smali / index.html / strip-sdk.txt），逐项说明见其内 README |
+| `mod/www/mod/` | 本作独有网页层：`hwgoe-shim.js`。通用 MOD（Java 悬浮球/桥、rmmod.js 核心、面板、vendor）在仓库根 `shared/mod/`，两款游戏共用 |
+| `build/` | 产物 `PlayAgain-mod.apk`；`--fast` 时另有解码缓存 `cache-<md5>/`（均不入库） |
 | `tools/decrypt/` | 自动解码：`decrypt.js`（构建时 jfm_data/qingyi→js/data）+ `gen-map.js`（生成 digest→路径清单）+ `resource-map.json`（清单，可入库）。构建仅需 node stdlib |
 | `decrypt/` `extract/` `original-dex/` | 早期逆向/结构分析产物（一次性研究用，不入库；密码算法已沉淀进 `tools/decrypt/` 与 README） |
 | `backup-save/` `backup-tablet-save/` | 手机/平板测试存档备份（不入库） |
 
 ## 架构（混合方案：原生球 + WebView 面板）
 
-- **悬浮球**：`ModFloatingWindow` 挂在 MainActivity 的 DecorView 上（免 `SYSTEM_ALERT_WINDOW` 权限）。**静态**球：与面板同色系的石墨圆底 + 金色描边 + 金色 "MOD" 字样，圆形轮廓阴影，无动画。拖动在原生层（LayoutParams 固定左上角无 margin，位置完全用 translation 表示），松手吸附左/右边缘；位置存 SharedPreferences `rmmod_prefs`（ball_side/ball_y），屏幕尺寸变化（旋转/分屏）时按新尺寸重新摆放，始终在屏内。系统 ACTION_CANCEL 不视为点击
-- **面板**：游戏 WebView 内 `rmmod.js` 注入 Vue3 + Naive UI（darkTheme，本地 vendor），修改器 / 数据两个页签（头部下划线页签），右侧贴边悬浮、上下撑满。视觉为石墨中性色 + 单一金色强调，层级靠明度区分、不叠描边；样式全部集中在 mount() 的样式表里（`:root` 上 `--rm-*` 设计令牌 + `rm-*` 类），模板不写内联样式。v8 起 vendor（约 1.7MB）**懒加载**：`index.html` 只挂 `rmmod.js`，首次点球开面板时才动态注入 vue/naive，不拖游戏启动
-- **桥**：`window.MOD = ModBridge`（`addJavascriptInterface`）。JS 每 150ms（面板打开/页面不可见时 600ms）`takeCommand()` 拉原生命令（球点击 → `queue("menu")` → JS `__RMMOD_TOGGLE` 开面板）；`setBallVisible` 开面板时藏球；`log` → `Log.i("RMMOD")`
+- **悬浮球**：`ModFloatingWindow` 挂在 MainActivity 的内容容器 `android.R.id.content` 上（免 `SYSTEM_ALERT_WINDOW` 权限；不覆盖导航栏，Android 10+ 球区域排除出系统返回手势）。**静态**球：与面板同色系的石墨圆底 + 金色描边 + 金色 "MOD" 字样，圆形轮廓阴影，无动画。拖动在原生层（LayoutParams 固定左上角无 margin，位置完全用 translation 表示），松手吸附左/右边缘；位置存 SharedPreferences `rmmod_prefs`（ball_side/ball_y），屏幕尺寸变化（旋转/分屏）时按新尺寸重新摆放，始终在屏内。系统 ACTION_CANCEL 不视为点击
+- **面板**：游戏 WebView 内 `rmmod.js` 注入 Vue3 + Naive UI（darkTheme，本地 vendor），修改器 / 数据两个页签（头部下划线页签），右侧贴边悬浮、上下撑满。视觉为石墨中性色 + 单一金色强调，层级靠明度区分、不叠描边；样式全部集中在 `rmmod-ui.css`（`:root` 上 `--rm-*` 设计令牌 + `rm-*` 类），模板不写内联样式。**懒加载**：`index.html` 只挂作弊核心 `rmmod.js`（纯 ES5），首次点球开面板时才依次注入 vue → naive → `rmmod-ui.js` → `rmmod-ui.css`，不拖游戏启动
+- **桥**：`window.MOD = ModBridge`（`addJavascriptInterface`）。JS 每 150ms（面板打开/页面不可见时 600ms）`takeCommand()` 拉原生命令（球点击 → `queue("menu")` → 命令表 `COMMANDS.menu` 开面板，面板按钮也走同一张表）；`setBallVisible` 开面板时藏球；`log` → `Log.i("RMMOD")`。桥只暴露这三个接口（v11 删除了逆向期遗留的 `saveFile` 等）
 - **入口补丁**：`decode/smali_classes2/com/qihoo/rpgplugin/MainActivity.smali`
   - `createWebsite()` 第 260 行：`invoke-static {p0}, Lcom/rmmod/ModFloatingWindow;->show(Landroid/app/Activity;)V`
   - `onDestroy()` 第 958 行：`invoke-static {}, Lcom/rmmod/ModFloatingWindow;->hide()V`
@@ -68,7 +66,7 @@
 - **全灭敌人无效**：原版没有 `BattleManager._enemies`，改用 `$gameTroop.aliveMembers()`；战斗判定改用 `$gameParty.inBattle()`（`_phase` 战后不清空），并播放倒下效果
 - **数量"设为 0"变成 1**、**变量 `12abc` 被截成 12**、**非战斗时"全灭敌人"也提示成功**、**存档不调 `onBeforeSave`/读档不调 `onAfterLoad`**、**全物品发放空名占位条目** 等一并修复
 - **性能**：作弊钩子读原始配置对象（不走 Vue 响应式 Proxy）、直接生成包装函数透传 `arguments`（不再每次调用分配 arguments 对象），每帧对所有角色调用的移动/通行钩子开销降到约 1/60；触摸补丁只跟踪 MOD UI 上的按下，游戏画布上的拖动不再逐事件做 DOM 查询；状态栏无变化不触发整面板重渲染；图标裁剪复用同一画布
-- 页面重载时若面板开着，原生球会永久隐藏 → 启动即恢复球显示；`ModBridge` 日志队列无上限增长 → 限 200 条
+- 页面重载时若面板开着，原生球会永久隐藏 → 启动即恢复球显示（v11 起 `ModBridge.log` 只写 logcat，不再缓存）
 
 ## v10 修复（2026-11-08，重打包后游戏功能失效两类）
 
@@ -83,13 +81,14 @@
 
 ### 2) `HWGOE` 缺失导致联网功能静默失效
 
-- **根因**：`HWGOE`（云存档/同屏玩家/服务器时间的宿主对象）随外围 SDK 剥离后不存在，但游戏本体仍有 4 处**无守卫**引用：`Map069` 事件 51（天之上·滑稽树）条件式 `HWGOE.server.timestamp() - V[166] >= 21600000`、公共事件 249「存档不提示」（`Map072` 武器店购物后调用）`HWGOE.save.cloudSaveGame(...)`、公共事件 430「存档是否成功」`HWGOE.save.saveStatus()`、插件 `Star_Warehouse`/`Star_PetSynthesis` 的云存档调用。
+- **根因**：`HWGOE`（云存档/同屏玩家/服务器时间的宿主对象）随外围 SDK 剥离后不存在，但游戏本体仍有 3 处**无守卫**引用：`Map069` 事件 51（天之上·滑稽树）条件式 `HWGOE.server.timestamp() - V[166] >= 21600000`、公共事件 249「存档不提示」（`Map072` 武器店购物后调用）`HWGOE.save.cloudSaveGame(...)`、公共事件 430「存档是否成功」`HWGOE.save.saveStatus()`（`Star_Warehouse`/`Star_PetSynthesis` 里的云存档调用都在注释中，v11 更正）。
 - **为什么没报错**：Yanfly 的 `command355`/`command111` 把脚本异常 `try/catch` 掉。症状是滑稽树永远显示「光辉暗淡了些」、云存档调用无效。
-- **修复**：`mod/www/mod/hwgoe-shim.js`（由 `index.html` 在 `js/plugins.js` **之前**引入）：`server.timestamp()` → 本地时间（滑稽树 6h 冷却按设备时钟走），`save.cloudSaveGame()` → no-op（本地存档仍由游戏自身负责），`save.saveStatus()` → `-1`（公共事件 430 的 `-1` 分支为空，不弹「云存档失败」）。顺带让 `Star_Designation` 的 `!window.HWGOE` 判定为假，跳过那 245 行没有服务器数据可用的同屏回退逻辑，游戏走原版 `Scene_Map`。
+- **修复**：`mod/www/mod/hwgoe-shim.js`（由 `index.html` 在 `rpg_sprites.js` 之后、`js/plugins.js` **之前**引入）：`server.timestamp()` → 本地时间（滑稽树 6h 冷却按设备时钟走），`save.cloudSaveGame()` → no-op（本地存档仍由游戏自身负责），`save.saveStatus()` → `-1`（公共事件 430 的 `-1` 分支为空，不弹「云存档失败」）。顺带让 `Star_Designation` 的 `!window.HWGOE` 判定（在 Scene_Title 初始化时做）为假，跳过那 245 行没有服务器数据可用的同屏回退逻辑，游戏走原版 `Scene_Map`。
+- **v11 回归修复**：该回退分支里的 `Sprite_Character.updateOther` 覆写恰好是全游戏唯一让玩家头顶名牌（角色名 + 称号 + 图标）显示的地方，跳过后名牌永久隐藏。垫片现单独补回这段显隐逻辑（玩家名牌常显，载具名牌仅在乘坐且坐标重合时显示），其余同屏回退仍不安装；桌面实测截图与「无垫片」原版一致。
 
 ### 3) 构建脚本加硬（同批）
 
-- `javac` 失败不再被 `| grep ... || true` 吞掉（两个游戏 + `tools/build.sh`），编译失败直接中止
+- `javac` 失败不再被 `| grep ... || true` 吞掉，编译失败直接中止（v11 起管线统一在 `tools/lib/common.sh`）
 - `strip-sdk.txt` 逐行去 `\r` 防 CRLF 签出；并且**一项都没命中就中止构建**（换行/路径/版本漂移会让外围 SDK 原封不动留在包里，此前是静默跳过）
 - gen1 剥离清单补 `MainActivity$4$$ExternalSyntheticLambda0.smali`（其字段类型是被删的 `MainActivity$4`，当前静态不可达但属隐患）
 
@@ -102,15 +101,13 @@
 
 ```bash
 # 一键构建（推荐）：原版 game.apk 进 → build/PlayAgain-mod.apk 出，全自动
-bash PlayAgain/build.sh [原版APK路径] [序列号]
+bash PlayAgain/build.sh [--fast] [-s 序列号] [原版APK路径]
 
-# 增量构建（decode/ 已存在时的快速重建；无线调试单设备时序列号可省略）
+# 快速重建：复用解码+解密缓存，其余步骤完整执行（= build.sh --fast）
 bash tools/build.sh PlayAgain [序列号]
 
-# CDP 调试（游戏运行中）
-adb shell cat /proc/net/unix | grep devtools_remote     # socket 名含 pid
-adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>
-python ../tools/debug/cdp_eval.py "任意 JS 表达式"
+# CDP 调试（游戏运行中；--adb 自动找 webview_devtools_remote_<pid> 并 adb forward）
+python ../tools/debug/cdp.py --adb --pkg com.hjgzs.zsyb eval "任意 JS 表达式"
 ```
 
 注意：360 壳冷启动 30~40 秒，启动后截图别太早。

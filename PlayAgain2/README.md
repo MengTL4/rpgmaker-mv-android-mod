@@ -4,8 +4,8 @@
 
 - 包名：`com.hjgzs.zseb`，版本 0.6.3
 - 入口：`com.hjgzs.rpgplugin.MainActivity`（作者自用壳，WebView 在其字段 `O`）
-- 产物：`build/PlayAgain2-mod.apk`（classes5.dex 注入三件套 + assets 打补丁）
-- 复用一代的 `mod/java/`（ModHub/ModFloatingWindow/ModBridge）与 `mod/www/mod/`（rmmod.js + vendor），UI 与一代完全一致
+- 产物：`build/PlayAgain2-mod.apk`（classes5.dex 注入 MOD Java + assets 打补丁）
+- 与一代共用仓库根 `shared/mod/`（Java：ModFloatingWindow/ModBridge；网页：rmmod.js 核心 + rmmod-ui.js/.css 面板 + vendor），UI 与一代完全一致；本目录 `mod/www/mod/` 只有二代独有的 `hook.js`
 
 ## 〇、2026-09：外围 SDK 剥离（免登录直达 + 奖励直发）
 
@@ -111,12 +111,11 @@
 
 ```bash
 bash PlayAgain2/build.sh              # 原版 game.apk 进 → 成品 build/PlayAgain2-mod.apk 出，全自动
-bash PlayAgain2/build.sh game.apk <序列号>   # 构建后顺便 adb install -r
+bash PlayAgain2/build.sh -s <序列号>          # 构建后顺便 adb install -r
+bash PlayAgain2/build.sh --fast             # 复用解码缓存的快速重建（= bash tools/build.sh PlayAgain2）
 ```
 
-全流水线（约 5~8 分钟）：md5 校验原版 → apktool 解码 → 覆盖 `patches/`（manifest/smali/index.html）→ 复制 `mod/www` 网页层 → javac+D8 编译 mod dex → apktool 回编译 → 注入 classes5.dex → uber-apk-signer 签名。补丁逐项说明与换版本须知见 `patches/README.md`。原版 APK 必须与补丁基线一致（game.apk，md5 `27f0bcd6...`），脚本会强制校验。
-
-旧法（decode/ 已含补丁时的增量重建）：`bash tools/build.sh PlayAgain2`，与一键脚本产物等价。
+全流水线（管线在 `tools/lib/common.sh`，两款游戏共用）：md5 校验原版 → apktool 解码 → 覆盖 `patches/` → 铺 `shared/mod/www` + 本目录 `mod/www` 网页层并做语法检查 → 按 `strip-sdk.txt` 剥离外围 SDK → javac+D8 编译 MOD dex 并放成 classes5.dex → apktool 回编译 → 固定密钥 v1/v2/v3 签名。补丁逐项说明与换版本须知见 `patches/README.md`。原版 APK 必须与补丁基线一致（game.apk，md5 `27f0bcd6...`），脚本会强制校验。
 
 **已验证（2026-09-01）**：从 game.apk 全新走一键流水线，产物与当时装机包逐条目比对 4277 项 CRC 全等（仅 zip 时间戳不同）。之后重装/分发直接用 `build.sh` 产出即可，无需依赖 decode/。
 
@@ -129,8 +128,8 @@ bash PlayAgain2/build.sh game.apk <序列号>   # 构建后顺便 adb install -r
 ## 七、调试
 
 ```bash
-adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof com.hjgzs.zseb)
-python tools/debug/cdp_eval.py "<js>" [port]   # port 省略时用 9222
+python tools/debug/cdp.py --adb --pkg com.hjgzs.zseb eval "<js>"   # 自动 adb forward 到 9222
+python tools/debug/cdp.py --adb --pkg com.hjgzs.zseb inject probe.js --reload --wait 20 --then "JSON.stringify(window.__LOG)"
 ```
 
 - MSYS 环境一切设备路径用 `MSYS_NO_PATHCONV=1`，且给 adb 传 **Windows 风格路径**（`E:/...`）——本地路径与设备路径的转换规则不同，`pm install` 用 `adb push` 到 `/data/local/tmp` 后设备端执行
@@ -182,12 +181,11 @@ PlayAgain2/
 ├── build.sh                  # 一键构建：原版 APK → 成品（用法见"六、构建"）
 ├── patches/                  # 补丁覆盖层，构建时 cp -r patches/. → 解码目录；逐项说明见 patches/README.md
 │   ├── AndroidManifest.xml           # 仅 +debuggable（保留 CDP 调试通道）
-│   ├── assets/www/index.html         # +mod 两标签（hook/rmmod → bundle-loader 前；vendor 由 rmmod.js 懒加载）
+│   ├── assets/www/index.html         # +mod 两标签（hook/rmmod → bundle-loader 前；vendor 与面板由 rmmod.js 懒加载）
 │   └── smali_classes*/...            # ce/u1(跳过X5) ll$l(闪退) MainActivity(强启V) GatekeeperRepository(toast)
-├── decode/                   # apktool 反编译产物（已打补丁，调试/查阅用；一键构建不依赖它）
-├── mod/
-│   ├── java/                 # 一代三件套源码（复用，编译出 classes5.dex）
-│   └── www/mod/              # hook.js(v8, WebGL 热切) + rmmod.js(v9 懒加载 UI+hook+图标，与一代逐字一致仅 GAME_NAME 不同) + vendor/
+├── decode/                   # apktool 反编译产物（手术脚本 tools/surgery 的输入；一键构建不依赖它）
+├── mod/www/mod/hook.js       # 二代独有：反反篡改 + TK.$ 全局镜像 + 自动启动 + WebGL 热切（通用 MOD 在仓库根 shared/mod/）
+├── tools/surgery/            # SDK 剥离手术脚本（strip_sdk / patch_eq / verify_refs，参数见各脚本 --help）
 ├── original-data-backup/     # 原版私有数据备份
 └── build/PlayAgain2-mod.apk  # 最终产物
 ```
