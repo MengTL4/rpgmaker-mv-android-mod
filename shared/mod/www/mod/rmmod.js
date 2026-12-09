@@ -1,16 +1,18 @@
 /* RMToolboxM 作弊 mod —— 去壳直装版 v9 (Vue 3 + Naive UI)
  * - 作弊核心：钩子 + 命令（Java 桥），启动即生效
  * - UI：仿 RMCH，Vue 3 + Naive UI，**懒加载**：1.7MB vendor 不拖游戏启动，首次点开面板才注入
- * - 两款游戏共用同一份源码，仅 GAME_NAME 不同（PlayAgain / PlayAgain2 两份文件保持逐字一致）
+ * - 所有游戏共用这一份源码（shared/mod/www/mod/），游戏名取自补丁 index.html 的 <title>
  */
 (function () {
     'use strict';
     if (window.__RMMOD_LOADED) return;
     window.__RMMOD_LOADED = true;
-    try { document.title = 'MOD_LOADED'; } catch (e) {}
 
-    var GAME_NAME = '再刷一把2';
+    // 游戏名：可由页面预设 window.RMMOD_GAME_NAME 覆盖，否则取 index.html 的 <title>（必须在改标题之前读）
+    var GAME_NAME = window.RMMOD_GAME_NAME || document.title || 'RPG Maker';
     var MOD_VER = 'v9';
+    // 标题改为固定标记，CDP 调试时据此确认 MOD 已加载（引擎 Scene_Boot 稍后会改回游戏标题）
+    try { document.title = 'MOD_LOADED'; } catch (e) {}
 
     function L(m) { try { console.log('[RMMOD] ' + m); if (window.MOD && window.MOD.log) window.MOD.log(String(m)); } catch (e) {} }
 

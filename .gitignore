@@ -33,3 +33,6 @@ node_modules/
 __pycache__/
 *.pyc
 shot.png
+
+# ===== 签名密钥（决定证书；首次构建自动准备，不入库，请自行备份）=====
+tools/keystore/
