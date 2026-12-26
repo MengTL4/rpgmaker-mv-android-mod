@@ -293,7 +293,7 @@
                 { label: '全队学技能', cmd: 'classskills', tone: 'plain', icon: 'book',
                   confirm: '让队伍里所有角色学会当前职业成长表里的全部技能（不看习得等级）？永久写入存档。' }
             ] },
-            /* slots: 组标题下显示选槽条。cmd 为函数时执行那一刻才取槽号；id 作列表 key（cmd 不再是常量） */
+            /* 存读档在打开确认框时锁定命令，确认时复查当前槽和目标槽。 */
             { title: '存档', slots: true, items: [
                 { id: 'save', label: function () { return '存档 槽' + pickedSlot(); }, cmd: function () { return 'save:' + pickedSlot(); }, tone: 'acc', icon: 'save',
                   confirm: function () {
@@ -436,9 +436,16 @@
                 function cancelConfirm() { confirmFn = null; confirmShow.value = false; }
 
                 /* ---- 快捷操作 ---- */
-                function runQuick(a) {
-                    var cmd = typeof a.cmd === 'function' ? a.cmd() : a.cmd;
-                    var r = report(core.run(cmd));
+                function runQuick(a, cmd) {
+                    var result = core.run(cmd);
+                    if (result && typeof result.then === 'function') {
+                        result.then(function (msg) { finishQuick(a, cmd, msg); });
+                        return;
+                    }
+                    finishQuick(a, cmd, result);
+                }
+                function finishQuick(a, cmd, result) {
+                    var r = report(result);
                     if (a.closePanel && /^ok/.test(r)) showPanel(false);
                     // 读档后「当前槽」换成读的那个，选择回到跟随；存档后该槽的有无/时长变了
                     if (/^load/.test(cmd) && /^ok/.test(r)) slotPick.value = 0;
@@ -449,13 +456,23 @@
                 function qLabel(a) { return typeof a.label === 'function' ? a.label(status.value) : a.label; }
                 function quick(a) {
                     if (a.battle && !status.value.battle) { toast('不在战斗中', 'warn'); return; }
+                    var dynamic = typeof a.cmd === 'function';
+                    var cmd = dynamic ? a.cmd() : a.cmd;
+                    var sourceSlot = dynamic ? curSlot() : null;
                     var msg = typeof a.confirm === 'function' ? a.confirm() : a.confirm;
-                    if (msg) { askConfirm(msg, function () { runQuick(a); }); return; }
-                    runQuick(a);
+                    if (!msg) { runQuick(a, cmd); return; }
+                    askConfirm(msg, function () {
+                        if (dynamic && (curSlot() !== sourceSlot || a.cmd() !== cmd)) {
+                            refreshSlots(); refreshStatus();
+                            toast('存档槽已变化，请重新确认', 'warn');
+                            return;
+                        }
+                        runQuick(a, cmd);
+                    });
                 }
                 function goldOp(op) {
                     var v = Number(goldDraft.value);
-                    if (!isFinite(v) || v < 0) { toast('请输入有效金额', 'warn'); return; }
+                    if (goldDraft.value == null || !isFinite(v) || v < 0) { toast('请输入有效金额', 'warn'); return; }
                     report(op === 'set' ? A.setGold(v) : A.addGold(v));
                     refreshStatus();
                 }
@@ -1091,16 +1108,17 @@
                 var down = shimDown;
                 if (!down || e.pointerType !== 'touch' || e.pointerId !== down.id) return;
                 shimDown = null;
-                if (!down.decided) {
+                var dx = e.clientX - down.x, dy = e.clientY - down.y;
+                var still = !down.decided && (dx * dx + dy * dy) < 144 && (Date.now() - down.t) < 800;
+                if (still && isModUiTarget(e.target)) {
                     // 静止点按：补全 mousedown/mouseup
                     fireMouse(e.target, 'mousedown', e.clientX, e.clientY);
                     fireMouse(e.target, 'mouseup', e.clientX, e.clientY);
                 } else if (down.decided === 'h') {
-                    fireMouse(e.target, 'mouseup', e.clientX, e.clientY);
-                }
-                var dx = e.clientX - down.x, dy = e.clientY - down.y;
-                var still = (dx * dx + dy * dy) < 144 && (Date.now() - down.t) < 800;
-                if (!still || !e.target || !e.target.closest) return;
+                    fireMouse(down.target, 'mouseup', e.clientX, e.clientY);
+                    return;
+                } else return;
+                if (!e.target || !e.target.closest) return;
                 shimLast = { target: e.target, t: Date.now() };
                 var syn = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, view: window });
                 syn.__rmShim = true; // 标记合成事件，避免被下方去重逻辑自己拦掉

@@ -1,5 +1,22 @@
 # 更新日志
 
+## v12.1（2026-12-27）—— MOD 面板修复 + ResizeObserver 补丁
+
+来源：`PlayAgain-5.6.2-Menu-Full-r3` 补丁（含 `ResizeObserver-fix-5.6.2`）。
+
+- **ResizeObserver 报错源头修复**：`shared/mod/www/mod/vendor/naive-ui.prod.js` 的 `Ur.handleResize` 改为用
+  `Map` 收集最新 entry、`requestAnimationFrame`（兜底 `setTimeout 16ms`）合并后派发，`unregisterHandler` 清理
+  pending。修掉 Naive 数据表一帧内尺寸反复变化触发的 `ResizeObserver loop completed with undelivered
+  notifications.`（MV 会当致命错误停主循环）。
+- **rmmod.js**：存/读档兼容返回 Promise 的 `DataManager.saveGame/loadGame`（进行中加锁，失败不再提前清备份/切场景）；
+  槽号/书签/金额/数量命令严格参数校验（`indexArg`/`amountArg`/`stockCommand`，拒绝 `save:2abc`、`item:1:0`、
+  `allitems:-5`、`gold:abc` 等）；样式加载失败（超时用 `el.sheet` 判断）提示并可重试，不再无样式硬挂载。
+- **rmmod-ui.js**：快捷操作确认框锁定命令与当前槽（确认时槽位变化则中止并提示重新确认）；快捷操作支持异步结果；
+  金币空输入不再设为 0；触摸合成仅在静止点按且落在 MOD UI 内时补发鼠标事件/合成 click，拖动滑条只向按下目标发 mouseup。
+- **测试**：新增 `tools/tests/menu-resize.cjs`（需要 playwright-core + Chrome），覆盖 resize 反馈与 20 轮表格筛选缩放、
+  金币/手势/存档确认/非法参数/面板重开、异步存读档/数量校验/样式恢复三组；旧版 naive-ui 可复现原报错，补丁版全部通过。
+- 已用补丁重新打包 `PlayAgain/build/PlayAgain-5.6.2-MOD.apk`（sha256 `fc73d74d…`）并在平板验收面板/数据页/存读档命令。
+
 ## v12（2026-12-27）—— 再刷一把 v5.6.2（二改加固包）直装 MOD
 
 新增 `PlayAgain/v562/`：面向第三方二改加固版 v5.6.2（`再刷一把-v5.6.2-release(3).apk`，sha256 `97af843e…`）的

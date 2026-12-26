@@ -659,6 +659,23 @@
     /* 与 Scene_Save / Scene_Load 对齐：存前 onBeforeSave（记录 BGM、存档次数），
        读后 onAfterLoad（恢复 BGM 等）+ 版本变更时重载地图；检查返回值，不再一律报成功。
        id 缺省为当前槽（Java 桥 save / load），面板选槽后发 save:<n> / load:<n> */
+    var filePending = false;
+    // MV 返回同步结果，部分插件返回 Promise。只有成功后才能清理备份或切换场景。
+    function fileResult(result, label, finish) {
+        function complete(ok) {
+            if (ok === false) return 'err:' + label + '失败';
+            return finish();
+        }
+        if (!result || typeof result.then !== 'function') return complete(result);
+        filePending = true;
+        return Promise.resolve(result).then(complete).then(function (msg) {
+            filePending = false;
+            return msg;
+        }, function (err) {
+            filePending = false;
+            return 'err:' + label + '失败：' + String(err && err.message || err);
+        });
+    }
     function quickSave(slot) {
         if (!window.DataManager || !DataManager.saveGame) return 'err:存档功能不可用';
         if (inBattle()) return 'warn:战斗中不能存档';
@@ -667,11 +684,11 @@
         if (!id) return 'err:无效的存档槽 ' + slot + '（1~' + maxSlots() + '）';
         try {
             try { if ($gameSystem && $gameSystem.onBeforeSave) $gameSystem.onBeforeSave(); } catch (e) {}
-            var ok = DataManager.saveGame(id);
-            if (ok === false) return 'err:存档失败';
-            // 与游戏自己的存档事件一致：存成功后删掉 saveGame 先行写出的备份（gen1 备份是单独的文件）
-            try { if (window.StorageManager && StorageManager.cleanBackup) StorageManager.cleanBackup(id); } catch (e) {}
-            return 'ok:已存档到槽 ' + id;
+            return fileResult(DataManager.saveGame(id), '存档', function () {
+                // 与游戏自己的存档事件一致：存成功后删掉 saveGame 先行写出的备份（gen1 备份是单独的文件）
+                try { if (window.StorageManager && StorageManager.cleanBackup) StorageManager.cleanBackup(id); } catch (e) {}
+                return 'ok:已存档到槽 ' + id;
+            });
         } catch (e) { return 'err:' + e.message; }
     }
     function quickLoad(slot) {
@@ -683,17 +700,17 @@
         if (!hasSave(id)) return 'warn:槽 ' + id + ' 没有存档';
         var SM = sceneClass('Scene_Map'); if (!SM) return 'err:场景不可用';
         try {
-            var ok = DataManager.loadGame(id);
-            if (ok === false) return 'err:读档失败';
-            try { if ($gameSystem.onAfterLoad) $gameSystem.onAfterLoad(); } catch (e) {}
-            try {
-                if (window.$dataSystem && $gameSystem.versionId && $gameSystem.versionId() !== $dataSystem.versionId) {
-                    $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y);
-                    $gamePlayer.requestMapReload();
-                }
-            } catch (e) {}
-            SceneManager.goto(SM);
-            return 'ok:已读取槽 ' + id;
+            return fileResult(DataManager.loadGame(id), '读档', function () {
+                try { if ($gameSystem.onAfterLoad) $gameSystem.onAfterLoad(); } catch (e) {}
+                try {
+                    if (window.$dataSystem && $gameSystem.versionId && $gameSystem.versionId() !== $dataSystem.versionId) {
+                        $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y);
+                        $gamePlayer.requestMapReload();
+                    }
+                } catch (e) {}
+                SceneManager.goto(SM);
+                return 'ok:已读取槽 ' + id;
+            });
         } catch (e) { return 'err:' + e.message; }
     }
     function newGame() {
@@ -1041,6 +1058,32 @@
        返回约定同作弊函数。exec（Java 桥）与面板快捷操作（core.run）都只查这张表，
        新增/修改一个命令只改这里，不会出现两边默认值不一致（如 allitems 一处 ×1、一处 ×99）。 */
     function toInt(s) { return parseInt(s, 10); }
+    // 槽号和书签必须完整匹配。parseInt 截断后再转 32 位可能误写其他槽。
+    function indexArg(args, optional) {
+        if (optional && !args.length) return 0;
+        if (args.length !== 1 || !/^\d+$/.test(args[0])) return -1;
+        var n = Number(args[0]);
+        return n <= 2147483647 ? n : -1;
+    }
+    // 数量命令只接受完整的安全整数。单项增减允许负数，批量发放必须大于零。
+    function amountArg(value, min) {
+        var n = Number(value);
+        if (!/^-?\d+$/.test(value) || Math.abs(n) > 9007199254740991 || n < min)
+            throw new Error('金额或数量无效');
+        return n;
+    }
+    function stockCommand(kind, mode) {
+        return function (a) {
+            var batch = mode === 'all', set = mode === 'set';
+            var pos = batch ? 0 : 1;
+            if (a.length > pos + 1) return 'err:参数过多';
+            var qty = !set && a.length === pos ? 1 : amountArg(a[pos], set ? 0 : batch ? 1 : -9007199254740991);
+            if (batch) return giveAll(kind, qty);
+            var id = indexArg([a[0]]);
+            if (id < 1 || (!set && !qty)) return 'err:物品编号或数量无效';
+            return set ? setItemCount(kind, id, qty) : giveItem(kind, id, qty);
+        };
+    }
     var COMMANDS = {
         // 面板开关：原生悬浮球点击 → queue("menu")
         menu: function () { togglePanel(); return 'ok'; },
@@ -1054,18 +1097,11 @@
         classskills: function (a) { return a[0] ? learnClassSkills(toInt(a[0])) : partyClassSkills(); },
         // param:<角色>:<0~7>:<增量>，永久写入存档
         param: function (a) { return addActorParam(toInt(a[0]), toInt(a[1]), toInt(a[2])); },
-        gold: function (a) { return setGold(toInt(a[0]) || 0); },
-        goldadd: function (a) { return addGold(toInt(a[0]) || 0); },
-        item: function (a) { return giveItem('item', toInt(a[0]), toInt(a[1]) || 1); },
-        weapon: function (a) { return giveItem('weapon', toInt(a[0]), toInt(a[1]) || 1); },
-        armor: function (a) { return giveItem('armor', toInt(a[0]), toInt(a[1]) || 1); },
-        itemset: function (a) { return setItemCount('item', toInt(a[0]), toInt(a[1]) || 0); },
-        weaponset: function (a) { return setItemCount('weapon', toInt(a[0]), toInt(a[1]) || 0); },
-        armorset: function (a) { return setItemCount('armor', toInt(a[0]), toInt(a[1]) || 0); },
-        // 数量缺省 1（桥的旧约定）；面板按钮显式发 allitems:99
-        allitems: function (a) { return giveAll('item', toInt(a[0]) || 1); },
-        allweapons: function (a) { return giveAll('weapon', toInt(a[0]) || 1); },
-        allarmors: function (a) { return giveAll('armor', toInt(a[0]) || 1); },
+        gold: function (a) { return setGold(amountArg(a.join(':'), 0)); },
+        goldadd: function (a) { return addGold(amountArg(a.join(':'), -9007199254740991)); },
+        item: stockCommand('item', 'add'), weapon: stockCommand('weapon', 'add'), armor: stockCommand('armor', 'add'),
+        itemset: stockCommand('item', 'set'), weaponset: stockCommand('weapon', 'set'), armorset: stockCommand('armor', 'set'),
+        allitems: stockCommand('item', 'all'), allweapons: stockCommand('weapon', 'all'), allarmors: stockCommand('armor', 'all'),
         partyadd: function (a) { return partyAdd(toInt(a[0])); },
         partyremove: function (a) { return partyRemove(toInt(a[0])); },
         skilllearn: function (a) { return skillLearn(toInt(a[0]), toInt(a[1])); },
@@ -1075,12 +1111,12 @@
         actor: function (a) { return setActor(toInt(a[0]), a[1], toInt(a[2]) || 0); },
         map: function (a) { return transfer(toInt(a[0]), toInt(a[1]) || 0, toInt(a[2]) || 0); },
         // save / load：缺省当前槽，save:<n> / load:<n> 指定槽
-        save: function (a) { return quickSave(toInt(a[0]) || 0); },
-        load: function (a) { return quickLoad(toInt(a[0]) || 0); },
+        save: function (a) { var n = indexArg(a, true); return n < 0 ? 'err:存档槽号格式错误' : quickSave(n); },
+        load: function (a) { var n = indexArg(a, true); return n < 0 ? 'err:存档槽号格式错误' : quickLoad(n); },
         // 传送书签：bmadd 收藏当前位置；bmgo:<序号> 传送；bmdel:<序号> 删除（序号从 0 起）
         bmadd: function () { return addBookmark(); },
-        bmgo: function (a) { return gotoBookmark(toInt(a[0])); },
-        bmdel: function (a) { return removeBookmark(toInt(a[0])); },
+        bmgo: function (a) { return gotoBookmark(indexArg(a)); },
+        bmdel: function (a) { return removeBookmark(indexArg(a)); },
         newgame: function () { return newGame(); },
         scene: function (a) { return pushScene(a[0]); },
         // repair:<fadein|clearpics|clearevent|clearmove|tomap|title>
@@ -1099,6 +1135,8 @@
     function run(cmd) {
         var c = String(cmd).split(':');
         if (!Object.prototype.hasOwnProperty.call(COMMANDS, c[0])) return 'unknown';
+        if (filePending && (c[0] === 'save' || c[0] === 'load' || c[0] === 'newgame' || c[0] === 'repair'))
+            return 'warn:正在存读档，请稍候';
         try { return COMMANDS[c[0]](c.slice(1)); } catch (e) { return 'err:' + e.message; }
     }
     /* Java 桥入口：在 run 外面加日志（logcat 里可对照命令与结果） */
@@ -1106,7 +1144,8 @@
         if (!cmd) return;
         L('cmd ' + cmd);
         var r = run(cmd);
-        L('cmd result ' + r);
+        if (r && typeof r.then === 'function') r.then(function (msg) { L('cmd result ' + msg); });
+        else L('cmd result ' + r);
         return r;
     }
     /* 拉取原生命令：每次 takeCommand 都是一次同步 JS→Java 跨线程调用。
@@ -1184,22 +1223,28 @@
         document.head.appendChild(el);
     }
     function loadCss(href, done) {
-        if (uiCssDone) return done(); // 初始化失败重试：样式已在页面里（或已放弃），不重复插入
+        if (uiCssDone) return done();
         var finished = false;
         function fin(ok) {
             if (finished) return;
-            finished = true; uiCssDone = true;
-            if (!ok) L('ui css not ready, mount anyway');
+            finished = true;
+            clearTimeout(timer);
+            if (!ok) {
+                if (el.parentNode) el.parentNode.removeChild(el);
+                uiBooting = false; uiWantOpen = false;
+                toast('菜单样式加载失败，请重新打开', 'err');
+                return;
+            }
+            uiCssDone = true;
             done();
         }
         var el = document.createElement('link');
         el.rel = 'stylesheet';
         el.href = href;
         el.onload = function () { fin(true); };
-        // 样式缺失只影响外观、不影响功能：出错照常挂载
         el.onerror = function () { fin(false); };
-        // 兜底：个别老 WebView 不触发 <link> 的 load 事件，不能让面板永远打不开（迟到的样式仍会生效）
-        setTimeout(function () { fin(false); }, 3000);
+        // 部分 WebView 不触发 load，检查浏览器是否已创建样式表。
+        var timer = setTimeout(function () { fin(!!el.sheet); }, 3000);
         document.head.appendChild(el);
     }
     function bootUi() {
