@@ -1,5 +1,31 @@
 # 更新日志
 
+## v12（2026-12-27）—— 再刷一把 v5.6.2（二改加固包）直装 MOD
+
+新增 `PlayAgain/v562/`：面向第三方二改加固版 v5.6.2（`再刷一把-v5.6.2-release(3).apk`，sha256 `97af843e…`）的
+免拆壳直装 MOD 包，产物 `PlayAgain/build/PlayAgain-5.6.2-MOD.apk`，构建 `python PlayAgain/v562/build.py`。
+完整技术档案见 [PlayAgain/v562/README.md](PlayAgain/v562/README.md)；制作/排查/验收流程复盘见
+[PlayAgain/v562/PROCESS.md](PlayAgain/v562/PROCESS.md)。
+
+- **绕壳**：`RmFactory`（manifest `appComponentFactory` 换成 `com.rmmod.RmFactory`）在壳初始化前用
+  `ZipFile` 从安装包抽 `r/**` 载荷 + 内嵌原 4KB 签名块运行时合成 `files/orig.apk`（约 50ms）并把
+  `sourceDir` / `LoadedApk.mAppDir` 指过去（`mResDir` 保持安装包以保住资源）；不改 Shell 的 `classes.dex`。
+- **绕应用层签名校验**：`instantiateProvider` 里给 `ActivityThread.sPackageManager` 装动态代理（`SigSpoof`），
+  `PackageInfo` 返回原证书 / 可解析的 `SigningInfo` / 重定向后的 `ApplicationInfo`，`z3.w.e()` 哈希比对通过。
+- **白屏根因（v1 签名）**：二改的网页层 native（memfd `libmongodb.so`）会从 `/proc/self/maps` 找到
+  `…/base.apk`，当作 ZIP 扫描 `META-INF/` 的 v1 签名证书；`uber-apk-signer` 默认附加 v1 调试签名 → native
+  静默拒绝加载页面 → 白屏。改为 Android `apksigner` **只签 v2/v3（关闭 v1）**（与官方原包一致），页面正常加载。
+- **MOD 注入**：`RmMod` 在 `instantiateActivity` 拿 MainActivity → 挂共享 `ModFloatingWindow` 原生球；
+  页面是 `loadDataWithBaseURL` 内联 HTML，`addJavascriptInterface` 对已加载页面无效（实测 `window.MOD` 未定义），
+  改为 `evaluateJavascript` 注入 JS shim（`window.MOD.takeCommand/log/setBallVisible`）+ 共享 `rmmod.js`，
+  命令/球显隐通过短探针轮询同步；面板 UI 资源打进 `assets/mod/`，由 WebView 直接以 `file:///android_asset/mod/`
+  相对路径懒加载（壳的拦截对未知路径返回 null 后回落系统 asset 处理，实测可用）。
+- **调试**：WebView CDP 仅当 `files/rm_debug_cdp` 存在时开启（TBS 构造函数会关掉全局调试开关）。
+- **平板验收（OPD2404 Android 16，卸载重装冷启动）**：标题画面 + MOD 球；面板修改器/数据双 tab 正常（物品 1153 条）；
+  CDP 实测 `newgame`→`Scene_Map`、`goldadd:500`→500、`item:1:5`→5、`invincible` 开时 `gainHp(-100)` 不掉血/关时正常掉血；
+  logcat 无 `VerifyError`/`FATAL`。
+- 另：调试期间用到的 Frida / root 读 `/proc/<pid>/mem` 等工具与测试包已从平板清理，平板现装最终 MOD 包。
+
 ## v11（2026-12-10）—— 去重重构 + bug 修复 + 新功能（MOD 面板版本 v10）
 
 本轮先用多 agent 审查全仓（每条 bug 由两名独立审查者对照引擎源码复核），再分组实施。

@@ -16,6 +16,7 @@ RPG Maker 手游 MOD 直装工具箱：免 Root，把悬浮修改器（原生 Ja
 | 游戏 | 包名 | 版本基线 | 引擎 / 壳 | 目录 |
 |---|---|---|---|---|
 | 再刷一把 | `com.hjgzs.zsyb` | v5.2.5 (vc525) | RPG Maker MV + 360 加固壳 | [PlayAgain/](PlayAgain/README.md) |
+| 再刷一把 v5.6.2（二改加固版） | `com.hjgzs.zsyb` | v5.6.2 (二改) | RPG Maker MV + 二改加固壳（memfd 壳 / 方法抽取 / 网页层 yo7fan 加密 / v1 签名校验） | [PlayAgain/v562/](PlayAgain/v562/README.md) |
 | 再刷一把2：金色传说 | `com.hjgzs.zseb` | v0.6.3 (vc63) | RPG Maker MV（魔改）+ 腾讯 X5 内核 + wasm 资源加密 + 四层反篡改 | [PlayAgain2/](PlayAgain2/README.md) |
 
 版本变更见 [CHANGELOG.md](CHANGELOG.md)。各游戏目录内的 README 是完整的技术档案：反篡改破解、X5 内核绕过、渲染管线修复、WebView 兼容性坑等，对同类 RPG Maker 手游的 MOD 制作有参考价值。

@@ -1,5 +1,8 @@
 # 《再刷一把》(Play Again) MOD 直装包
 
+> 本文件是 **v5.2.5 一代**（360 加固壳）的方案档案。仓库根目录的 `再刷一把-v5.6.2-release(3).apk` 是第三方二改加固版，
+> 结构/校验/网页层完全不同，直装方案见 [v562/README.md](v562/README.md)（`python PlayAgain/v562/build.py` 构建）。
+
 ## 游戏信息
 
 - 包名 `com.hjgzs.zsyb`，RPG Maker MV/MZ 混合引擎 + qihoo 风格插件壳（非真加固，dex 明文），入口 Activity `com.qihoo.rpgplugin.MainActivity`
