@@ -39,7 +39,7 @@
 ```sh
 node PlayAgain/tools/tests/test_simulation525.cjs
 node PlayAgain/tools/tests/test_frame525.cjs
-python -m unittest discover -s PlayAgain/tools/tests -p "test_*525.py"
+(cd PlayAgain/converter525 && go test ./...)
 ```
 
-历史记录中的 `build/` 链接指向本地测试产物，不随 Git 提交。仓库不包含本次测试用的游戏安装包、个人存档或视频。
+仓库不包含本次测试用的游戏安装包、个人存档或视频。

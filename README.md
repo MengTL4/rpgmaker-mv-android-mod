@@ -61,7 +61,7 @@ RMToolboxM/
 │  └─ www/mod/            rmmod.js（作弊核心，ES5）+ rmmod-ui.js/.css（面板，懒加载）+ vendor/
 ├─ PlayAgain/           《再刷一把》专属目录（技术档案见其内 README）
 │  ├─ build.sh            一键构建：声明基线 md5 与本作专属步骤（资源解密、JS 补丁）
-│  ├─ docs/               5.2.5 更新说明、一键转换说明、性能实测与审阅档案（*525*.md）
+│  ├─ docs/               5.2.5 更新说明（RELEASE525.md）与一键转换方案（CONVERTER525.md）
 │  ├─ converter525/       纯 Go 单文件离线转换器源码（方案 B，原版 APK → R35 优化/MOD版）
 │  ├─ patches/            补丁覆盖层（manifest / 入口 smali / index.html / strip-sdk.txt）
 │  ├─ mod/                本作独有层（FrameRate525.java / hwgoe-shim.js / pets525.js / perf525*.js）
@@ -70,8 +70,7 @@ RMToolboxM/
 │  │  ├─ pack_converter525.py  打包单文件 Go 转换器（方案 B）
 │  │  ├─ decrypt/           资源解密脚本与路径清单
 │  │  ├─ patch/             构建期 JS 源码补丁（recipes.js + *525.cjs）
-│  │  ├─ perf/              5.2.5 性能压测、CDP 探针、Perfetto 分析与实机验证脚本
-│  │  └─ tests/             5.2.5 离线单元测试（test_*525.cjs / test_*525.py）
+│  │  └─ tests/             5.2.5 离线回归测试（test_simulation525.cjs / test_frame525.cjs）
 │  └─ v562/               v5.6.2 二改加固版直装方案（build.py + Java 绕壳/签名伪装）
 ├─ PlayAgain2/          《再刷一把2：金色传说》专属目录（同构；mod/ 含 hook.js 反反篡改，tools/surgery 为 SDK 剥离脚本）
 ├─ tools/                通用工具（跨游戏复用）
