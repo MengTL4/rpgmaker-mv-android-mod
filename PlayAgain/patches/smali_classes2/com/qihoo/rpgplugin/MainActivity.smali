@@ -259,6 +259,8 @@
 
     invoke-static {p0}, Lcom/rmmod/ModFloatingWindow;->show(Landroid/app/Activity;)V
 
+    invoke-static {p0}, Lcom/rmmod/FrameRate525;->attach(Landroid/app/Activity;)V
+
     return-void
 .end method
 

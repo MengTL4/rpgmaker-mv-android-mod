@@ -1,0 +1,44 @@
+buffers { size_kb: 65536 fill_policy: RING_BUFFER }
+buffers { size_kb: 16384 fill_policy: RING_BUFFER }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_waking"
+      ftrace_events: "power/cpu_frequency"
+      ftrace_events: "power/gpu_frequency"
+      ftrace_events: "kgsl/kgsl_pwrstats"
+      ftrace_events: "kgsl/kgsl_gpu_frequency"
+      ftrace_events: "gpu_mem/gpu_mem_total"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_apps: "com.hjgzs.z525"
+      compact_sched { enabled: true }
+      buffer_size_kb: 4096
+      drain_period_ms: 200
+    }
+  }
+}
+data_sources { config { name: "linux.process_stats" process_stats_config {
+    scan_all_processes_on_start: true proc_stats_poll_ms: 500
+} } }
+data_sources { config { name: "linux.sys_stats" sys_stats_config { cpufreq_period_ms: 250 } } }
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources { config { name: "android.gpu.memory" } }
+data_sources {
+  producer_name_regex_filter: "org[.]chromium-com[.]hjgzs[.]z525-[0-9]+"
+  config {
+    name: "track_event"
+    target_buffer: 1
+    track_event_config {
+      disabled_categories: "*"
+      enabled_categories: "blink.user_timing"
+      enabled_categories: "devtools.timeline"
+      enabled_categories: "v8"
+      enabled_categories: "disabled-by-default-v8.gc"
+      enabled_categories: "gpu"
+    }
+  }
+}
+incremental_state_config { clear_period_ms: 4000 }

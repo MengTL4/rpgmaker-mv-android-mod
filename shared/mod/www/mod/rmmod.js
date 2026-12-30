@@ -14,7 +14,8 @@
 
     // 游戏名：可由页面预设 window.RMMOD_GAME_NAME 覆盖，否则取 index.html 的 <title>（必须在改标题之前读）
     var GAME_NAME = window.RMMOD_GAME_NAME || document.title || 'RPG Maker';
-    var MOD_VER = 'v10';
+    var pets525 = window.RMMOD525 || null;
+    var MOD_VER = pets525 ? 'v12' : 'v10';
     // 标题改为固定标记，CDP 调试时据此确认 MOD 已加载（引擎 Scene_Boot 稍后会改回游戏标题）
     try { document.title = 'MOD_LOADED'; } catch (e) {}
 
@@ -723,6 +724,7 @@
     function getList(kind) {
         var out = [];
         try {
+            if (kind === 'pet' && pets525) return pets525.list();
             if (kind === 'map') {
                 var mi = window.$dataMapInfos;
                 for (var k in mi) { var m = mi[k]; if (m && m.name) out.push({ id: parseInt(k, 10), name: m.name, icon: 0, value: '' }); }
@@ -1001,8 +1003,19 @@
         H(G('Game_Player'), 'executeEncounter', function (orig) {
             return function () { return cfg.noencounter ? false : orig.apply(this, arguments); };
         });
-        /* 掉落：按倍率复制每件掉落物（整数倍） */
-        H(G('Game_Enemy'), 'makeDropItems', function (orig) {
+        /* 5.2.5 在 dsPassiveSkill 的随机判定中读取 dropItemRate，保留游戏
+           的装备、被动和难度系数。不要改 MOG 的缓存或在发奖时再乘一次。 */
+        if (pets525) H(G('Game_Enemy'), 'dropItemRate', function (orig) {
+            return function () {
+                var self = this, args = arguments, m = cfg.dropmult;
+                if (m === 1) return orig.apply(self, args);
+                return runOnce('drop', self, args, orig, function () {
+                    return orig.apply(self, args) * m;
+                });
+            };
+        });
+        /* 其余游戏沿用原来的数量逻辑。 */
+        else H(G('Game_Enemy'), 'makeDropItems', function (orig) {
             return function () {
                 var m = Math.round(cfg.dropmult) || 1;
                 if (m <= 1) return orig.apply(this, arguments);
@@ -1315,6 +1328,7 @@
      *   panelChanged(on)              面板开关后回调核心（轮询降频 + 藏/显原生悬浮球） */
     window.__RMMOD_CORE = {
         GAME_NAME: GAME_NAME, MOD_VER: MOD_VER,
+        pets: pets525,
         BOOL_KEYS: BOOL_KEYS, NUM_LIMITS: NUM_LIMITS,
         reactiveState: reactiveState,
         setState: setState, toggleState: toggleState,

@@ -211,6 +211,10 @@
         /* ==================== 数据定义 ==================== */
         var KIND_LABELS = { item: '物品', weapon: '武器', armor: '防具', actor: '角色', map: '地图', switch: '开关', variable: '变量' };
         var KIND_ORDER = ['item', 'weapon', 'armor', 'actor', 'map', 'switch', 'variable'];
+        if (core.pets) {
+            KIND_LABELS.pet = '宠物';
+            KIND_ORDER.splice(4, 0, 'pet');
+        }
         // 作弊开关：卡片式，点整张卡切换
         var CHEAT_GROUPS = [
             { name: 'battle', title: '战斗', items: [
@@ -345,6 +349,7 @@
                 // 悬浮球入口由原生 Java 实现（ModFloatingWindow，挂在 DecorView 上，拖动更跟手）；
                 // 这里只负责面板开关，并在开关时通知 Java 侧藏/显球。
                 var skillPickerShow = ref(false), skillQ = ref(''), skillRev = ref(0);
+                var petFilter = ref('全部');
                 var listRev = ref(0);
                 // 面板没开时不重建列表（quick 操作后无需为不可见的表格花时间）
                 function refreshList() { if (!show.value) return; listRev.value++; }
@@ -493,10 +498,67 @@
                         if (keep && !keep(e)) continue;
                         if (!needle) { out.push(e); continue; }
                         if (byId !== null && String(e.id) === byId) { head = e; continue; }
-                        if (!(hash && byId !== null) && String(e.name || '').toLowerCase().indexOf(needle) !== -1) out.push(e);
+                        if (!(hash && byId !== null) && (String(e.name || '').toLowerCase().indexOf(needle) !== -1 ||
+                            (e.search && e.search.toLowerCase().indexOf(needle) !== -1))) out.push(e);
                     }
                     if (head) out.unshift(head);
                     return out;
+                }
+                var addPetOpen = ref(false), petLibrary = ref([]), petSearch = ref(''), petForm = ref('normal');
+                var petPreview = ref(null), petImage = ref('');
+                var petModes = { normal: '普通', variant: '变异（闪光）', random: '原版随机' };
+                var petResults = computed(function () {
+                    return filterEntries(petLibrary.value, petSearch.value, petForm.value === 'variant' ?
+                        function (r) { return r.variant; } : null);
+                });
+                var petColumns = [
+                    { title: '可捕捉宠物', key: 'name', render: function (r) {
+                        return h('div', { class: 'rm-cell-name' }, [
+                            h('span', { class: 'rm-id' }, '#' + r.id),
+                            h('span', { class: 'rm-nm' }, r.name)
+                        ]);
+                    } },
+                    { title: '点击预览', key: 'variant', width: 94, align: 'right', render: function (r) {
+                        return h('span', { class: 'rm-pet-link' }, [
+                            h('span', { class: 'rm-pill ' + (r.variant ? 'ok' : '') }, r.variant ? '可变异' : '仅普通'),
+                            h(MIcon, { name: 'chevron', size: 14 })
+                        ]);
+                    } }
+                ];
+                function openPetAdd() {
+                    if (!core.pets.mapReady()) return toast('请回到地图再添加宠物', 'warn');
+                    petLibrary.value = core.pets.species();
+                    petSearch.value = ''; petForm.value = 'normal';
+                    addPetOpen.value = true;
+                }
+                function backPetAdd() {
+                    core.pets.discard();
+                    petPreview.value = null; petImage.value = '';
+                }
+                function closePetAdd() {
+                    addPetOpen.value = false; backPetAdd();
+                }
+                function rollPet(id) {
+                    var view = core.pets.preview(id, petForm.value);
+                    if (view.error) { backPetAdd(); toast(view.error, 'warn'); return; }
+                    petPreview.value = view; petImage.value = '';
+                    core.pets.portrait(view.token, function (url) {
+                        if (petPreview.value && petPreview.value.token === view.token) petImage.value = url;
+                    });
+                }
+                function petRowProps(row) {
+                    return { style: 'cursor:pointer', onClick: function () { rollPet(row.id); } };
+                }
+                function acceptPet() {
+                    if (!petPreview.value) return;
+                    var r = core.pets.confirm(petPreview.value.token);
+                    closePetAdd(); report(r);
+                    if (r.indexOf('ok:') === 0) {
+                        dataQuery.value = ''; refreshList();
+                        var rows = allEntries.value;
+                        if (rows.length) detail.value = rows[rows.length - 1];
+                        selectedKind.value = 'pet';
+                    }
                 }
                 /* 「仅已持有」类筛选：按类别各取一个最常用的口径；地图没有这个概念 */
                 var ONLY_LABELS = { item: '仅持有', weapon: '仅持有', armor: '仅持有', switch: '仅 ON', actor: '仅在队', variable: '非 0' };
@@ -532,12 +594,13 @@
                         render: function (row) {
                             return h('div', { class: 'rm-cell-name' }, [
                                 h('span', { class: 'rm-id' }, '#' + row.id),
+                                kind === 'pet' && row.active ? h('span', { class: 'rm-pill ok' }, '出战') : null,
                                 h('span', { class: 'rm-nm' }, row.name || '(无名)')
                             ]);
                         }
                     });
                     cols.push({
-                        title: kind === 'map' ? '' : '值', key: 'value', width: kind === 'map' ? 36 : 96, align: 'right',
+                        title: kind === 'map' ? '' : kind === 'pet' ? '点击编辑技能' : '值', key: 'value', width: kind === 'map' ? 36 : kind === 'pet' ? 122 : 96, align: 'right',
                         render: function (row) {
                             if (kind === 'map') return h('span', { class: 'rm-chev' }, [h(MIcon, { name: 'chevron', size: 14 })]);
                             if (kind === 'switch') return h('span', { class: 'rm-pill ' + (row.value === 'ON' ? 'ok' : 'off') }, row.value);
@@ -559,14 +622,24 @@
                    ownedSkills，"已学"标记和按钮由 skillColumns 跟随 skillRev 重绘；也不跟 listRev，关选择器时
                    refreshList 正赶上弹窗离场动画还在渲染，会白白再建一遍整张目录 */
                 var skillCatRev = ref(0);
-                var skills = computed(function () { skillCatRev.value; return getList('skill'); });
+                var skills = computed(function () {
+                    skillCatRev.value;
+                    return selectedKind.value === 'pet' ? core.pets.catalog(detail.value) : getList('skill');
+                });
                 var ownedSkills = computed(function () {
                     skillRev.value;
+                    if (selectedKind.value === 'pet') return core.pets.owned(detail.value);
                     var e = detail.value; if (!e || selectedKind.value !== 'actor') return [];
                     var a = actorById(e.id, false);
                     return (a && a._skills) ? a._skills.slice() : [];
                 });
-                var filteredSkills = computed(function () { return filterEntries(skills.value, skillQ.value, null); });
+                var filteredSkills = computed(function () {
+                    var mode = selectedKind.value === 'pet' ? petFilter.value : '全部';
+                    var keep = mode === '全部' ? null : function (row) {
+                        return mode === '已学' ? ownedSkills.value.indexOf(row.id) >= 0 : row.target === mode;
+                    };
+                    return filterEntries(skills.value, skillQ.value, keep);
+                });
                 var skillColumns = computed(function () {
                     iconRev.value; skillRev.value; // 依赖图标集与技能变化
                     return [
@@ -575,6 +648,14 @@
                             title: '技能', key: 'name',
                             render: function (row) {
                                 var owned = ownedSkills.value.indexOf(row.id) >= 0;
+                                if (row.target) return h('div', { class: 'rm-pet-skill' }, [
+                                    h('div', { class: 'rm-cell-name' }, [
+                                        h('span', { class: 'rm-id' }, '#' + row.id),
+                                        h('span', { class: 'rm-nm' }, row.name),
+                                        h('span', { class: 'rm-pill ' + (row.target === '全队' ? 'ok' : 'off') }, row.target)
+                                    ]),
+                                    h('div', { class: 'rm-pet-effect' }, row.effect || (row.target === '指定' ? '仅共享给指定角色' : '全体队员共享'))
+                                ]);
                                 return h('div', { class: 'rm-cell-name' }, [
                                     h('span', { class: 'rm-id' }, '#' + row.id),
                                     h('span', { class: 'rm-nm' }, row.name),
@@ -589,14 +670,27 @@
                                 return h(naive.NButton, {
                                     size: 'tiny', secondary: true,
                                     type: owned ? 'error' : 'primary',
-                                    onClick: function () { toggleSkill(row.id); }
+                                    onClick: function () { toggleSkill(row); }
                                 }, { default: function () { return owned ? '遗忘' : '学习'; } });
                             }
                         }
                     ];
                 });
-                function toggleSkill(sid) {
+                function toggleSkill(row) {
+                    var sid = row.id;
                     var e = detail.value; if (!e) return;
+                    if (selectedKind.value === 'pet') {
+                        var learn = ownedSkills.value.indexOf(sid) < 0;
+                        var change = function () {
+                            report(core.pets.edit(e, sid, learn));
+                            skillRev.value++; refreshList();
+                        };
+                        if (learn) change();
+                        else askConfirm('让' + e.name + '遗忘「' + row.name + '」？' +
+                            (e.active ? '会同步移除对应角色的共享技能。' : '') +
+                            (row.growth ? '该技能在升级表中，以后升级可能重新学会。' : ''), change);
+                        return;
+                    }
                     var r = ownedSkills.value.indexOf(sid) >= 0 ? A.skillForget(e.id, sid) : A.skillLearn(e.id, sid);
                     if (r.indexOf('ok') !== 0) report(r);
                     skillRev.value++;
@@ -633,6 +727,7 @@
                     selectedKind.value = dataKind.value;
                     detail.value = row;
                     var k = dataKind.value;
+                    if (k === 'pet') { openSkillPicker(); return; }
                     if (k === 'variable') varDraft.value = String(row.value == null ? '' : row.value);
                     else if (k === 'actor') {
                         // 未实例化的角色默认填初始等级而不是 1：setActorLevel 会先实例化（等级 = initialLevel）
@@ -717,10 +812,14 @@
                 }
                 function openSkillPicker() {
                     var e = detail.value; if (!e) return;
-                    actorById(e.id, true); // 学技能需要实例，此时才实例化
+                    if (selectedKind.value === 'pet') petFilter.value = '全部';
+                    else actorById(e.id, true); // 学技能需要实例，此时才实例化
                     detailShow.value = false; skillPickerShow.value = true; skillQ.value = ''; skillRev.value++; skillCatRev.value++;
                 }
-                function closeSkillPicker() { skillPickerShow.value = false; refreshList(); reloadDetail(); detailShow.value = true; }
+                function closeSkillPicker() {
+                    skillPickerShow.value = false; refreshList();
+                    if (selectedKind.value !== 'pet') { reloadDetail(); detailShow.value = true; }
+                }
 
                 function showPanel(on) {
                     on = !!on;
@@ -734,6 +833,7 @@
                         /* 图标集偶发加载失败（启动竞态）时，开面板自动补一次 */
                         try { if (!iconSetImg) loadIconSet(); } catch (e) {}
                     } else {
+                        if (addPetOpen.value) closePetAdd();
                         detailShow.value = false; skillPickerShow.value = false; cancelConfirm();
                     }
                 }
@@ -759,7 +859,11 @@
                     doSetItem: doSetItem, doSetSwitch: doSetSwitch, doSetVar: doSetVar,
                     doActorParty: doActorParty, doActorRecover: doActorRecover, doSetLevel: doSetLevel, doTransfer: doTransfer,
                     openSkillPicker: openSkillPicker, closeSkillPicker: closeSkillPicker, skillPickerShow: skillPickerShow, skillQ: skillQ,
-                    filteredSkills: filteredSkills, skillColumns: skillColumns, ownedSkills: ownedSkills,
+                    filteredSkills: filteredSkills, skillColumns: skillColumns, ownedSkills: ownedSkills, petFilter: petFilter,
+                    addPetOpen: addPetOpen, petSearch: petSearch, petForm: petForm, petModes: petModes,
+                    petPreview: petPreview, petImage: petImage, petResults: petResults, petColumns: petColumns,
+                    petRowProps: petRowProps, openPetAdd: openPetAdd, closePetAdd: closePetAdd,
+                    backPetAdd: backPetAdd, rollPet: rollPet, acceptPet: acceptPet,
                     showPanel: showPanel,
                     slots: slots, slotPick: slotPick, pickedSlot: pickedSlot, pickSlot: pickSlot,
                     onlyActive: onlyActive, onlyLabel: onlyLabel, toggleOnly: toggleOnly,
@@ -881,10 +985,12 @@
                         <template #suffix><span class="rm-count">{{ filtered.length }}<template v-if="dataQuery || (onlyActive && onlyLabel)">/{{ allEntries.length }}</template></span></template>
                       </n-input>
                       <span v-if="onlyLabel" class="rm-btn rm-only" :class="{acc: onlyActive}" role="switch" :aria-checked="onlyActive" @click="toggleOnly">{{ onlyLabel }}</span>
+                      <span v-if="dataKind==='pet'" class="rm-btn acc" role="button" @click="openPetAdd">添加宠物</span>
                       <span class="rm-btn sq" role="button" aria-label="刷新" @click="refreshList"><MIcon name="refresh" :size="14"/></span>
                     </div>
                     <div class="rm-table fill" ref="tableBox">
-                      <n-data-table :columns="columns" :data="filtered" size="small" :bordered="false" :max-height="tableMaxH"
+                      <div v-if="dataKind==='pet' && !allEntries.length" class="rm-pet-empty">读档后，在地图上点「添加宠物」获得第一只宠物</div>
+                      <n-data-table v-else :columns="columns" :data="filtered" size="small" :bordered="false" :max-height="tableMaxH"
                                     virtual-scroll :row-key="rowKey" :pagination="false" :row-class-name="rowClass" :row-props="rowProps"/>
                     </div>
                   </template>
@@ -984,18 +1090,65 @@
                 </template>
               </n-modal>
 
+              <!-- The preview is a snapshot. Only confirmation adds the exact rolled pet. -->
+              <n-modal :show="addPetOpen" @update:show="v => { if(!v) closePetAdd(); }" preset="card" :mask-closable="true" class="rm-modal rm-pet-add" style="width:420px;max-width:calc(100vw - 24px);">
+                <template #header>
+                  <span class="rm-mh-tx">{{ petPreview ? '宠物预览' : '添加宠物' }}</span>
+                </template>
+                <div v-if="!petPreview" class="rm-dl">
+                  <div class="rm-seg">
+                    <span v-for="(label,mode) in petModes" :key="mode" class="rm-segi" :class="{act:petForm===mode}" role="button" @click="petForm=mode">{{ label }}</span>
+                  </div>
+                  <n-input v-model:value="petSearch" size="small" clearable placeholder="搜索宠物名称或 #ID">
+                    <template #prefix><MIcon name="search" :size="14"/></template>
+                    <template #suffix><span class="rm-count">{{ petResults.length }}</span></template>
+                  </n-input>
+                  <div class="rm-table">
+                    <n-data-table :columns="petColumns" :data="petResults" size="small" :bordered="false" :max-height="Math.max(88,skillTableMaxH-48)"
+                                  virtual-scroll :row-key="rowKey" :row-props="petRowProps" :pagination="false">
+                      <template #empty>{{ petForm==='variant' ? '未找到可变异的宠物，试试普通模式' : '没有匹配的宠物' }}</template>
+                    </n-data-table>
+                  </div>
+                </div>
+                <div v-else class="rm-dl">
+                  <div class="rm-pet-scroll">
+                    <div class="rm-pet-head">
+                      <div class="rm-pet-art"><img v-if="petImage" :src="petImage" alt="宠物外观"/></div>
+                      <div>
+                        <span class="rm-pill" :class="{ok:petPreview.variant}">{{ petPreview.variant ? '变异（闪光）' : '普通' }}</span>
+                        <strong>{{ petPreview.name }}</strong>
+                        <small>#{{ petPreview.id }} · Lv.1 · 可用技能书 {{ petPreview.capacity }} 次</small>
+                      </div>
+                    </div>
+                    <div class="rm-pet-stats">
+                      <span v-for="s in petPreview.stats" :key="s.label">{{ s.label }}<b>{{ s.value }}</b></span>
+                    </div>
+                    <div class="rm-pet-line"><b>初始技能</b><span>{{ petPreview.skills.join('、') || '暂无' }}</span></div>
+                    <div v-if="petPreview.growth.length" class="rm-pet-line"><b>升级领悟</b><span>{{ petPreview.growth.join('　') }}</span></div>
+                  </div>
+                  <div class="rm-row">
+                    <span class="rm-btn" role="button" @click="backPetAdd">返回</span>
+                    <span class="rm-btn" role="button" @click="rollPet(petPreview.id)">重掷</span>
+                    <span class="rm-btn acc" style="flex:1" role="button" @click="acceptPet">确认添加</span>
+                  </div>
+                </div>
+              </n-modal>
+
               <!-- 技能 picker modal -->
               <n-modal :show="skillPickerShow" @update:show="v => { if(!v) closeSkillPicker(); }" preset="card" :mask-closable="true" class="rm-modal" style="width:380px;max-width:calc(100vw - 24px);">
                 <template #header>
-                  <span class="rm-mh"><span class="rm-mh-tx"><small>技能 · 已学 {{ ownedSkills.length }} 个</small>{{ detail ? detail.name : '' }}</span></span>
+                  <span class="rm-mh"><span class="rm-mh-tx"><small>{{ selectedKind==='pet' ? '宠物技能' : '技能' }} · 已学 {{ ownedSkills.length }} 个</small>{{ detail ? detail.name : '' }}</span></span>
                 </template>
                 <div class="rm-dl">
-                  <n-input v-model:value="skillQ" size="small" clearable placeholder="搜索技能名称或 ID">
+                  <div v-if="selectedKind==='pet'" class="rm-seg">
+                    <span v-for="mode in ['全部','已学','全队','指定']" :key="mode" class="rm-segi" :class="{act:petFilter===mode}" role="button" @click="petFilter=mode">{{ mode }}</span>
+                  </div>
+                  <n-input v-model:value="skillQ" size="small" clearable :placeholder="selectedKind==='pet' ? '搜索技能名称、效果或 #ID' : '搜索技能名称或 ID'">
                     <template #prefix><MIcon name="search" :size="14"/></template>
                     <template #suffix><span class="rm-count">{{ filteredSkills.length }}</span></template>
                   </n-input>
                   <div class="rm-table">
-                    <n-data-table :columns="skillColumns" :data="filteredSkills" size="small" :bordered="false" :max-height="skillTableMaxH"
+                    <n-data-table :columns="skillColumns" :data="filteredSkills" size="small" :bordered="false" :max-height="selectedKind==='pet' ? Math.max(95,skillTableMaxH-42) : skillTableMaxH"
                                   virtual-scroll :row-key="rowKey" :pagination="false"/>
                   </div>
                 </div>

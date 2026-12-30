@@ -1,5 +1,7 @@
 # RMToolboxM
 
+《再刷一把》安卓 5.2.5 的[更新说明与实测对照](PlayAgain/RELEASE525.md)汇总了后期存档优化、R35 宠物管理和掉落概率调整。
+
 RPG Maker 手游 MOD 直装工具箱：免 Root，把悬浮修改器（原生 Java 悬浮球 + WebView Vue 面板）注入游戏 APK，重打包签名后直接安装，装完即用。
 
 ## 特性

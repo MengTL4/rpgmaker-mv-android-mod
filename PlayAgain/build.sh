@@ -37,6 +37,16 @@ game_patch() {
     local hcjs="$1/assets/www/js/plugins/hc.js"
     [ -f "$hcjs" ] || die "未找到 js/plugins/hc.js（md5 已锁版本，此文件必须存在）"
     node "$GAME_DIR/tools/patch/recipes.js" "$(w "$hcjs")" || die "配方补丁失败"
+    node "$GAME_DIR/tools/patch/race525.cjs" "$(w "$1/assets/www/js/plugins/Star_EnemyRace.js")" \
+        || die "种族伤害循环补丁失败"
+    node "$GAME_DIR/tools/patch/cost525.cjs" "$(w "$1/assets/www/js/plugins/dsPassiveSkill.js")" \
+        || die "技能消耗补丁失败"
+    node "$GAME_DIR/tools/patch/share525.cjs" "$(w "$1/assets/www/js/plugins/Star_SkilsShare.js")" \
+        || die "技能共享补丁失败"
+    node "$GAME_DIR/tools/patch/cooldown525.cjs" "$(w "$1/assets/www/js/plugins/YEP_X_SkillCooldowns.js")" \
+        || die "冷却修正循环补丁失败"
+    node "$GAME_DIR/tools/patch/align525.cjs" "$(w "$1/assets/www/js/rpg_core.js")" \
+        || die "文字对齐补丁失败"
 }
 
 run_build "$@"
