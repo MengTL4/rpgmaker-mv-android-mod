@@ -5,6 +5,10 @@
 
 ## 游戏信息
 
+安卓 5.2.5 的 [R35 菜单版](MENU525.md) 可在「数据 → 宠物」添加普通或变异宠物、预览和重掷属性、编辑技能。「掉落倍率」沿用 R34 的概率算法，每次命中的数量遵循游戏规则。原 R33 无菜单安装包保持不变。如需从原版 5.2.5 APK 直接一键转换为优化版（无菜单）或优化+MOD版（含源码全链路脚本与免环境单文件 `.exe` 转换器），见 [CONVERTER525.md](CONVERTER525.md)。
+
+安卓原版 5.2.5 的[后期存档优化与平板实测](PERF525.md)已更新至 R33。[完整读档、怪物图鉴、状态与自动战斗技能页](LOAD525.md)记录了分段耗时、按需初始化和逐项一致性检查。[存档、装备、战后补给和菜单回图实测](RETURN525.md)包含四轮平板验证与复测命令。[多版本实机对照表](build/perf525/pipeline/r25/rounds.html)可按重复卡顿、最新峰值和变化量排序。[画布和文字绘制实测](CANVAS525.md)包括装备说明、列表、纹理上传和多轮卡顿排序。[全链路实测](PIPELINE525.md)包含状态图集误写修复、Perfetto 时间线、内存回收和 GPU 采样。[R21 审阅](REVIEW525-R21.md)包括技能页重绘、换装对比和冷却修正。历次优化包含进战筛选、伤害与命中判断、动态 TP 和角色缩放、装备预览深复制、多技能与被动、挂机选招、冷却、存读档、进战、换装对比、装备说明绘制和贴图优化，以及批量掉落、回图、装备、商店、120 Hz 主循环、WebGL 绘制、独立包构建和自动回归命令。普通构建也会加载十六份优化脚本。独立包使用新包名，可与 5.6.2 共存。[脚本审查与 45 条历史建议核对](REVIEW525-R18.md)列出核实结果和仍需测试的路径。使用 [suite525.py](tools/suite525.py) 的 `--matrix` 默认追加 3,000 件防具用于大背包测试，可连续测常规后期档、大背包、慢帧调用栈、插件覆盖、地图拾取、集中掉落和实战发奖。使用 `--extra 3000 --skills` 同时增加独立防具、战技、魔法和被动。进战、选招及存档兼容性分别使用 `--tasks entryCheck`、`--tasks skillCheck` 和 `--tasks saveCheck`，从标题界面分别执行。使用 `--tasks compareCheck tooltipCheck` 检验换装预览和说明文字像素。
+
 - 包名 `com.hjgzs.zsyb`，RPG Maker MV/MZ 混合引擎 + qihoo 风格插件壳（非真加固，dex 明文），入口 Activity `com.qihoo.rpgplugin.MainActivity`
 - 游戏逻辑全部在 `assets/www`；图片/音频 `.rpgmvp/.rpgmvo` XOR 加密（引擎自解），密钥 `a7f1bbc90496ca91cfd4c4fd6a33d161`
 - **脚本与数据加密**：`www/jfm_data/<sha256(路径)>`（全部 JS 模块，含入口 `index.html` 引用的 `.mjs`）与 `www/qingyi/<sha256>`（226 个 data/*.json），由壳内 `X5WebView$1`（WebViewClient）拦截请求按需解密
