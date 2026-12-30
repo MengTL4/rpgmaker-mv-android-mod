@@ -1,6 +1,6 @@
 # RMToolboxM
 
-《再刷一把》安卓 5.2.5 的[更新说明与实测对照](PlayAgain/RELEASE525.md)汇总了后期存档优化、R35 宠物管理和掉落概率调整。
+《再刷一把》安卓 5.2.5 的[更新说明与实测对照](PlayAgain/docs/RELEASE525.md)汇总了后期存档优化、R35 宠物管理和掉落概率调整；另提供[一键转换方案](PlayAgain/docs/CONVERTER525.md)（源码脚本 + 免环境 Go 单文件 `.exe`）。
 
 RPG Maker 手游 MOD 直装工具箱：免 Root，把悬浮修改器（原生 Java 悬浮球 + WebView Vue 面板）注入游戏 APK，重打包签名后直接安装，装完即用。
 
@@ -60,11 +60,20 @@ RMToolboxM/
 │  ├─ java/com/rmmod/     ModFloatingWindow（悬浮球）+ ModBridge（window.MOD 桥）
 │  └─ www/mod/            rmmod.js（作弊核心，ES5）+ rmmod-ui.js/.css（面板，懒加载）+ vendor/
 ├─ PlayAgain/           《再刷一把》专属目录（技术档案见其内 README）
-│  ├─ build.sh            一键构建：只声明基线 md5 与本作专属步骤（资源解密、hc.js 配方补丁）
+│  ├─ build.sh            一键构建：声明基线 md5 与本作专属步骤（资源解密、JS 补丁）
+│  ├─ docs/               5.2.5 更新说明、一键转换说明、性能实测与审阅档案（*525*.md）
+│  ├─ converter525/       纯 Go 单文件离线转换器源码（方案 B，原版 APK → R35 优化/MOD版）
 │  ├─ patches/            补丁覆盖层（manifest / 入口 smali / index.html / strip-sdk.txt）
-│  ├─ mod/www/mod/        本作独有网页层（hwgoe-shim.js）
-│  └─ tools/              资源解密清单与脚本补丁
-├─ PlayAgain2/          《再刷一把2：金色传说》专属目录（同构；mod/ 里是 hook.js 反反篡改，tools/surgery 是 SDK 剥离手术脚本）
+│  ├─ mod/                本作独有层（FrameRate525.java / hwgoe-shim.js / pets525.js / perf525*.js）
+│  ├─ tools/              构建转换与研发工具
+│  │  ├─ convert525.py      源码全链路一键转换（方案 A）
+│  │  ├─ pack_converter525.py  打包单文件 Go 转换器（方案 B）
+│  │  ├─ decrypt/           资源解密脚本与路径清单
+│  │  ├─ patch/             构建期 JS 源码补丁（recipes.js + *525.cjs）
+│  │  ├─ perf/              5.2.5 性能压测、CDP 探针、Perfetto 分析与实机验证脚本
+│  │  └─ tests/             5.2.5 离线单元测试（test_*525.cjs / test_*525.py）
+│  └─ v562/               v5.6.2 二改加固版直装方案（build.py + Java 绕壳/签名伪装）
+├─ PlayAgain2/          《再刷一把2：金色传说》专属目录（同构；mod/ 含 hook.js 反反篡改，tools/surgery 为 SDK 剥离脚本）
 ├─ tools/                通用工具（跨游戏复用）
 │  ├─ lib/common.sh       构建管线（所有 build.sh 共用）
 │  ├─ build.sh            快速重建入口（= <游戏>/build.sh --fast）
@@ -72,7 +81,11 @@ RMToolboxM/
 │  ├─ apktool.jar         反编译/重打包
 │  ├─ r8.jar              D8 打 dex
 │  ├─ uber-apk-signer.jar 签名（v1/v2/v3 + zipalign）
-│  └─ debug/              WebView CDP 调试（cdp.py）、混淆字符串解码（deobf_strings.py）
+│  ├─ debug/              WebView CDP 调试（cdp.py）、混淆解码（deobf_strings.py）、5.6.2 白屏诊断（white-screen-562/）
+│  └─ tests/              桌面回归测试（menu-resize.cjs）
+├─ docs/adr/            架构决策记录（ADR）
+├─ CONTEXT.md           项目词汇表
+├─ CHANGELOG.md         版本更新日志
 └─ README.md
 ```
 
